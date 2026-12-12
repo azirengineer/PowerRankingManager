@@ -260,6 +260,11 @@ class BaseHandler:
             "/api/admin/players/delete": self.handle_delete_player,
             "/api/admin/players/delete-bulk": self.handle_delete_players,
             "/api/admin/players/import": self.handle_import_players,
+            "/api/admin/players/edit-bulk": self.handle_edit_players,
+            "/api/admin/players/undo-edit": self.handle_undo_player_edit,
+            "/api/admin/players/rename": self.handle_rename_player,
+            "/api/admin/players/style": self.handle_player_style,
+            "/api/admin/players/import-ranking": self.handle_import_ranking,
         }
 
         if path == "/api/logout":

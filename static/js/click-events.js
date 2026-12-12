@@ -15,6 +15,18 @@
       }
     }
 
+    // Ranking bulk edit: clicking a row ticks it.
+    const bulkRow = event.target.closest(".rk-edit-row");
+    if (bulkRow && !event.target.closest("button, input, select, a, label")) {
+      const name = bulkRow.dataset.bulkRow;
+      setRankingBulkSelection(name, !rankingBulkSelected.has(name));
+      renderApp();
+      return;
+    }
+
+    // Close an open tier list when clicking anywhere else.
+    closeTierSelects(event.target.closest?.("[data-tier-select]") || null);
+
     const logSummary = event.target.closest("details.log-details > summary");
     if (logSummary) {
       event.preventDefault();
@@ -31,13 +43,17 @@
       userActionMenu.removeAttribute("open");
     }
 
-    if (openSettlementPicker && !event.target.closest(".drink-settlement-picker")) {
-      openSettlementPicker = null;
-      document.querySelectorAll(".drink-settlement-picker.is-open").forEach(picker => {
-        picker.classList.remove("is-open");
-        picker.querySelector(".drink-settlement-picker-toggle")
-          ?.setAttribute("aria-expanded", "false");
+    if (openMenuItemMenuId && !event.target.closest(".menu-row-actions")) {
+      openMenuItemMenuId = null;
+      document.querySelectorAll(".menu-row-actions.is-open").forEach(wrap => {
+        wrap.classList.remove("is-open");
+        wrap.querySelector(".menu-row-menu")?.remove();
+        wrap.querySelector(".menu-row-toggle")?.setAttribute("aria-expanded", "false");
       });
+    }
+
+    if (settlementChipMenu && !event.target.closest(".settle-chip-wrap")) {
+      closeSettlementChipMenuDom();
     }
 
     const tab = event.target.closest("[data-tab]");
@@ -79,31 +95,126 @@
       if (action === "copy-ranking-preview") {
         await copyRankingPreviewMarkdown();
 
+      } else if (action === "ranking-bulk-toggle") {
+        if (!roleIs("Admin")) throw new Error("Only Admin can edit players.");
+        if (rankingBulkEdit && rankingBulkChangedNames().length
+          && !await appConfirm("Discard the unsaved changes?", { confirmText: "Discard" })) return;
+        setRankingBulkEdit(!rankingBulkEdit);
+        renderApp();
+
+      } else if (action === "ranking-undo-edit") {
+        const last = state.last_player_edit;
+        if (!last?.undoable) throw new Error(last?.reason || "There is no player edit to undo.");
+        const who = last.names.length > 5
+          ? `${last.names.slice(0, 5).join(", ")} and ${last.names.length - 5} more`
+          : last.names.join(", ");
+        if (!await appConfirm(`Undo the last edit of ${last.names.length} player(s): ${who}?`, { confirmText: "Undo" })) return;
+        const result = await request("/admin/players/undo-edit", { method: "POST", body: {} });
+        showNotice(result?.message || "Last edit undone.");
+        await refreshState();
+
+      } else if (action === "ranking-bulk-select") {
+        setRankingBulkSelection(button.dataset.select);
+        renderApp();
+
+      } else if (action === "ranking-bulk-revert") {
+        revertRankingBulkPlayer(button.dataset.name);
+        renderApp();
+
+      } else if (action === "ranking-bulk-save") {
+        button.disabled = true;
+        try {
+          await saveRankingBulkEdit();
+        } finally {
+          button.disabled = false;
+        }
+
       } else if (action === "preview-drink-bill") {
         openDrinkBillPreview(button.dataset.shopId);
 
       } else if (action === "copy-drink-bill-preview") {
         await copyDrinkBillPreview(button);
 
+      } else if (action === "edit-bill-heading") {
+        startEditDrinkBillHeading(button);
+
       } else if (action === "close-drink-bill-preview") {
         closeDrinkBillPreview();
 
-      } else if (action === "toggle-settlement-picker") {
-        const assignment = button.dataset.settlementAssignment;
-        openSettlementPicker = openSettlementPicker === assignment ? null : assignment;
+      } else if (action === "settle-chip-menu") {
+        const key = `${button.dataset.from}|${button.dataset.orderId}`;
+        settlementChipMenu = settlementChipMenu === key ? null : key;
         renderApp();
 
-      } else if (action === "select-drink-shop") {
-        const selectedShopId = button.dataset.shopId;
-        if (selectedShopId === activeDrinkShopId) return;
-        const menu = readDrinkMenuForm();
-        await saveDrinkShop(drinkShopsWithMenu(menu));
-        activeDrinkShopId = selectedShopId;
-        confirmDeleteShopId = null;
-        renameDrinkShopId = null;
-        openDrinkShopMenuId = null;
-        drinkMenuDraft = null;
+      } else if (action === "settle-assign") {
+        assignDrinkSettlementOrder(button.dataset.orderId, button.dataset.target);
         renderApp();
+
+      } else if (action === "settle-assign-all") {
+        assignAllDrinkSettlementOrders(button.dataset.target);
+        renderApp();
+
+      } else if (action === "settle-team-count") {
+        setDrinkSettlementTeamCount(Number(button.dataset.count));
+        renderApp();
+
+      } else if (action === "settle-reset-assign") {
+        if (!await appConfirm("Move every order back to Not assigned?")) return;
+        resetDrinkSettlementAssignments();
+        renderApp();
+
+      } else if (action === "settle-even-split") {
+        evenSplitDrinkSettlement();
+        renderApp();
+
+      } else if (action === "settle-remove-guest") {
+        removeDrinkSettlementGuest(Number(button.dataset.teamIndex), button.dataset.person);
+        renderApp();
+
+      } else if (action === "settle-scroll-result") {
+        $("#settle-result")?.scrollIntoView({ behavior: "smooth", block: "start" });
+
+      } else if (action === "clear-drink-order-filter") {
+        clearDrinkOrderFilter();
+
+      } else if (action === "toggle-order-toppings") {
+        toggleDrinkOrderToppings(button);
+
+      } else if (action === "remove-order-topping") {
+        removeDrinkOrderTopping(button.dataset.toppingId);
+
+      } else if (action === "drink-qty-step") {
+        stepDrinkOrderQuantity(Number(button.dataset.delta) || 0);
+
+      } else if (action === "set-drink-tab") {
+        setDrinkTab(button.dataset.drinkTab);
+
+      } else if (action === "select-drink-shop") {
+        await selectDrinkShop(button.dataset.shopId);
+
+      } else if (action === "start-add-drink-shop") {
+        addingDrinkShop = true;
+        openDrinkShopMenuId = null;
+        renameDrinkShopId = null;
+        confirmDeleteShopId = null;
+        renderApp();
+        $("#new-drink-shop-name")?.focus();
+
+      } else if (action === "cancel-add-drink-shop") {
+        addingDrinkShop = false;
+        renderApp();
+
+      } else if (action === "change-drink-shop-image") {
+        const input = $("#drink-shop-image-file");
+        if (!input) return;
+        input.dataset.shopId = button.dataset.shopId;
+        openDrinkShopMenuId = null;
+        $(".drink-shop-menu")?.remove();
+        input.click();
+
+      } else if (action === "remove-drink-shop-image") {
+        await updateDrinkShopImage(button.dataset.shopId, null);
+        showNotice("Shop image removed.");
 
       } else if (action === "toggle-drink-shop-menu") {
         openDrinkShopMenuId = openDrinkShopMenuId === button.dataset.shopId
@@ -121,6 +232,9 @@
         confirmDeleteShopId = null;
         openDrinkShopMenuId = null;
         renderApp();
+        const renameInput = $(".drink-shop-rename-form input[name='shop_name']");
+        renameInput?.focus();
+        renameInput?.select();
 
       } else if (action === "cancel-rename-drink-shop") {
         renameDrinkShopId = null;
@@ -134,13 +248,6 @@
         openDrinkShopMenuId = null;
         renameDrinkShopId = null;
         renderApp();
-
-      } else if (action === "remove-settlement-person") {
-        await animateRemoval(button);
-        removeDrinkSettlementPerson(button);
-
-      } else if (action === "add-settlement-person") {
-        addDrinkSettlementPerson(button);
 
       } else if (action === "cancel-delete-drink-shop") {
         const box = button.closest(".drink-shop-delete-confirm");
@@ -177,15 +284,32 @@
         renderApp();
 
       } else if (action === "add-drink-menu-item") {
-        drinkMenuDraft = readDrinkMenuForm();
-        drinkMenuDraft.push(blankDrinkMenuItem());
+        addDrinkMenuItem();
+
+      } else if (action === "menu-filter-cat") {
+        setDrinkMenuCategoryFilter(button.dataset.cat);
+
+      } else if (action === "toggle-menu-group") {
+        toggleDrinkMenuGroup(button.dataset.cat);
+
+      } else if (action === "toggle-menu-item-menu") {
+        syncDrinkMenuDraft();
+        openMenuItemMenuId = openMenuItemMenuId === button.dataset.menuItemId
+          ? null
+          : button.dataset.menuItemId;
         renderApp();
-        const newRow = $$("#drink-menu-form tr[data-menu-item-id]").pop();
-        if (newRow) {
-          newRow.classList.add("row-added");
-          newRow.scrollIntoView({ behavior: "smooth", block: "center" });
-          $("[name='menu-name']", newRow)?.focus({ preventScroll: true });
-        }
+
+      } else if (action === "move-menu-item") {
+        moveDrinkMenuItem(button.dataset.menuItemId, button.dataset.cat);
+
+      } else if (action === "undo-remove-menu-item") {
+        setDrinkMenuItemRemoved(button.dataset.menuItemId, false);
+
+      } else if (action === "discard-drink-menu") {
+        if (!await appConfirm("Discard all unsaved menu changes?")) return;
+        drinkMenuDraft = null;
+        openMenuItemMenuId = null;
+        renderApp();
 
       } else if (action === "export-drink-menu") {
         exportDrinkMenu();
@@ -201,10 +325,15 @@
           order => order.shop_id === activeDrinkShopId
             && (order.item_id === itemId || order.topping_ids.includes(itemId))
         );
-        if (affectedOrders.length && !await appConfirm(
+        if (!affectedOrders.length) {
+          // Not used by any order: mark it; it is removed on Save and can be undone.
+          setDrinkMenuItemRemoved(itemId, true);
+          return;
+        }
+        if (!await appConfirm(
           `This menu item is used by ${affectedOrders.length} order(s). Remove it and those order items?`
         )) return;
-        await animateRemoval(button);
+        openMenuItemMenuId = null;
         drinkMenuDraft = menu.filter(item => item.id !== itemId);
         const orders = state.drink_shop.orders.filter(
           order => order.shop_id !== activeDrinkShopId
@@ -232,45 +361,61 @@
         showNotice("Drink order removed.");
         renderApp();
 
+      } else if (action === "view-saved-match") {
+        openSavedMatch(button.dataset.matchId);
+
+      } else if (action === "tier-select-toggle") {
+        const wrap = button.closest("[data-tier-select]");
+        setTierSelectOpen(wrap, !wrap.classList.contains("is-open"));
+
+      } else if (action === "tier-select-pick") {
+        pickTierSelect(button);
+
+      } else if (action === "match-show-editor") {
+        showMatchView(null);
+
+      } else if (action === "close-saved-match") {
+        closeSavedMatch();
+
+      } else if (action === "match-step") {
+        setMatchStep(Number(button.dataset.step));
+
+      } else if (action === "match-rank-count") {
+        setMatchRankCount(Number(button.dataset.count));
+
+      } else if (action === "match-select-player") {
+        selectMatchPlayer(button.dataset.matchChip);
+
+      } else if (action === "match-drop-selected") {
+        if (matchSelectedName) assignMatchPlayer(matchSelectedName, Number(button.dataset.rank));
+
+      } else if (action === "match-rank-swap") {
+        swapMatchRanks(Number(button.dataset.rank), Number(button.dataset.dir));
+
+      } else if (action === "match-unassign") {
+        assignMatchPlayer(button.dataset.name, null);
+
+      } else if (action === "match-import-random") {
+        importRandomTeamsIntoMatch();
+
       } else if (action === "generate-random-teams") {
-        const teamCount = Number($("#random-team-count")?.value);
-        const selectedPlayers = $$("input[name='random-player']:checked")
-          .map(input => (state.players || []).find(
-            player => player.name === input.value
-          ))
-          .filter(Boolean);
+        rollRandomTeams(button);
 
-        if (![2, 3, 4].includes(teamCount)) {
-          throw new Error("The number of teams must be between 2 and 4.");
-        }
-        if (selectedPlayers.length < teamCount) {
-          throw new Error(`Select at least ${teamCount} players to create ${teamCount} teams.`);
-        }
+      } else if (action === "random-team-count") {
+        setRandomTeamCount(Number(button.dataset.count));
 
-        const result = createRandomTeamOption(
-          selectedPlayers,
-          teamCount,
-          previousRandomTeamSignature
-        );
-        if (!result) {
-          randomTeamOption = null;
-          renderRandomTeamOption(null);
-          showNotice("Not enough players to create the teams.", "error");
-          return;
-        }
+      } else if (action === "random-teams-previous") {
+        showPreviousRandomTeams();
 
-        randomTeamOption = result.option;
-        previousRandomTeamSignature = result.signature;
-        renderRandomTeamOption(randomTeamOption, true);
-        const generateButton = $("[data-action='generate-random-teams']");
-        if (generateButton) generateButton.textContent = "Reroll teams";
-        if (randomTeamOption.violation > 0) {
-          showNotice(
-            "Teams were created using the closest option. Click Reroll teams to try again."
-          );
-        } else {
-          showNotice("Teams randomized successfully.");
-        }
+      } else if (action === "reset-random-teams") {
+        if (!await appConfirm("Clear the current teams and all earlier results? Previous will no longer bring them back.", { confirmText: "Reset" })) return;
+        resetRandomTeams();
+
+      } else if (action === "copy-random-teams") {
+        await copyRandomTeams();
+
+      } else if (action === "rename-random-team") {
+        startRenameRandomTeam(button);
 
       } else if (action === "show-auth-view") {
         const targetView = $(`#${CSS.escape(button.dataset.view || "")}`);
@@ -307,6 +452,13 @@
 
       } else if (action === "close-password") {
         $("#password-panel")?.remove();
+
+      } else if (action === "export-ranking-data") {
+        toggleRankingExportPop();
+
+      } else if (action === "import-ranking-data") {
+        closeRankingIoPop();
+        $("#ranking-import-file")?.click();
 
       } else if (action === "export-players") {
         exportPlayers();
@@ -385,6 +537,7 @@
 
         const allowedFields = [
           "win_streak",
+          "lose_streak",
           "play_streak",
           "off_streak"
         ];
@@ -409,6 +562,7 @@
 
         input.value = String(Math.max(0, currentValue + step));
         input.dispatchEvent(new Event("input", { bubbles: true }));
+        resetOppositeStreak(input);
 
       } else if (action === "cancel-player-edit") {
         $("#edit-player-backdrop")?.remove();
@@ -430,6 +584,7 @@
 
       } else if (action === "delete-match") {
         const matchId = Number(button.dataset.matchId);
+        closeSavedMatch();
 
         if (!Number.isInteger(matchId) || matchId < 1) {
           throw new Error("Invalid match ID.");
@@ -476,6 +631,7 @@
         await refreshState();
 
       } else if (action === "clear-logs") {
+        closeSavedMatch();
         if (!await appConfirm(
           "Clear recent ranking-change logs? Rankings and match history will remain unchanged."
         )) {
@@ -658,6 +814,29 @@
   }
 
   function onKeyDown(event) {
+    if (handleTierSelectKey(event)) {
+      event.preventDefault();
+      return;
+    }
+    if (handleMatchKey(event)) {
+      event.preventDefault();
+      return;
+    }
+    if (event.key === "Enter" && event.target.matches?.(".settle-guest-input")) {
+      event.preventDefault();
+      try {
+        addDrinkSettlementGuest(event.target);
+      } catch (error) {
+        showNotice(error.message, "error");
+      }
+      return;
+    }
+    if (event.key === "Escape" && settlementChipMenu) {
+      settlementChipMenu = null;
+      renderApp();
+      event.preventDefault();
+      return;
+    }
     if (event.key !== "Escape") return;
 
     const openMenus = [...document.querySelectorAll(".user-action-menu[open]")];

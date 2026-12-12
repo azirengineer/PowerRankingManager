@@ -33,6 +33,13 @@
               <strong>Match #${m.id ?? "?"}</strong>
               <div class="row-actions">
                 <span class="muted small">${escapeHtml(m.date)} · ${m.team_count} ranks</span>
+                ${(() => {
+                  const names = { win: "Win", lose: "Lose", play: "Play", off: "Off" };
+                  const skipped = Object.keys(names).filter(key => m.streaks && m.streaks[key] === false);
+                  return skipped.length
+                    ? `<span class="badge match-streak-skipped" title="These streaks were not counted in this match">No ${skipped.map(key => names[key]).join(", ")} streak</span>`
+                    : "";
+                })()}
                 ${roleIs("Admin") ? `
                   <button class="danger" data-action="delete-match" data-match-id="${m.id}">Delete permanently</button>
                 ` : ""}

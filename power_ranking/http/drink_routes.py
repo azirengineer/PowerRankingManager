@@ -1,4 +1,11 @@
+import re
+
 from .common import *
+
+SHOP_IMAGE_PATTERN = re.compile(
+    r"data:image/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+"
+)
+MAX_SHOP_IMAGE_LENGTH = 200_000
 
 class DrinkRoutes:
     def handle_save_drink_shop(self, body):
@@ -123,6 +130,19 @@ class DrinkRoutes:
                 "name": name.strip(),
                 "menu": normalized_menu,
             }
+            image = shop.get("image")
+            if image is not None:
+                if (
+                    not isinstance(image, str)
+                    or len(image) > MAX_SHOP_IMAGE_LENGTH
+                    or not SHOP_IMAGE_PATTERN.fullmatch(image)
+                ):
+                    self.send_error_json(
+                        HTTPStatus.BAD_REQUEST,
+                        "Shop images must be small JPEG, PNG or WebP data URLs.",
+                    )
+                    return
+                normalized_shop["image"] = image
             shops_by_id[shop_id] = {
                 **normalized_shop,
                 "menu_by_id": menu_by_id,
@@ -144,6 +164,7 @@ class DrinkRoutes:
             size = order.get("size")
             quantity = order.get("quantity")
             topping_ids = order.get("topping_ids")
+            note = order.get("note", "")
             order_shop = (
                 shops_by_id.get(shop_id)
                 if isinstance(shop_id, str)
@@ -168,6 +189,8 @@ class DrinkRoutes:
                 or not 1 <= quantity <= 100
                 or not isinstance(topping_ids, list)
                 or (menu_by_id[item_id]["category"] != "drink" and topping_ids)
+                or not isinstance(note, str)
+                or len(note.strip()) > 200
             ):
                 self.send_error_json(
                     HTTPStatus.BAD_REQUEST,
@@ -194,7 +217,7 @@ class DrinkRoutes:
                 )
                 return
             seen_order_ids.add(order_id)
-            normalized_orders.append({
+            normalized_order = {
                 "id": order_id,
                 "person": person.strip(),
                 "shop_id": shop_id,
@@ -202,7 +225,10 @@ class DrinkRoutes:
                 "size": size,
                 "quantity": quantity,
                 "topping_ids": topping_ids,
-            })
+            }
+            if note.strip():
+                normalized_order["note"] = note.strip()
+            normalized_orders.append(normalized_order)
 
         if normalized_orders and next_order_id <= max(seen_order_ids):
             self.send_error_json(

@@ -347,16 +347,40 @@ test("bill preview markdown lists rounded payable amounts by individual and team
     "buildDrinkBillPreviewMarkdown(previewResult)",
     context
   );
+  // Team 2 pays nothing, so it is left out of the bill.
   assert.equal(markdown, [
-    "## Individual orders",
-    "+ bu - 49.000 ₫",
-    "+ private-name - 0 ₫",
+    "### Individual orders",
+    "+ bu - **49.000 ₫**",
+    "+ private-name - **0 ₫**",
     "",
-    "## Team 1",
-    "+ su1 - 42.000 ₫",
+    "### Team 1",
+    "+ su1 - **42.000 ₫**"
+  ].join("\n"));
+});
+
+test("bill preview lists a person once, in their lowest team, with the summed amount", () => {
+  const context = vm.createContext({
+    formatVnd: amount => `${amount.toLocaleString("vi-VN")} ₫`
+  });
+  vm.runInContext(featureSource, context);
+  context.previewResult = {
+    privatePeople: [{ name: "An", roundedTotal: 10000 }, { name: "Bo", roundedTotal: 5000 }],
+    teams: [
+      { index: 0, percentage: 50, people: [{ name: "Cu", roundedTotal: 20000 }] },
+      { index: 1, percentage: 33.34, people: [{ name: "an", roundedTotal: 7000 }, { name: "Cu", roundedTotal: 3000 }] },
+      { index: 2, percentage: 16.66, people: [{ name: "Cu", roundedTotal: 1000 }] }
+    ]
+  };
+  const markdown = vm.runInContext("buildDrinkBillPreviewMarkdown(previewResult)", context);
+  assert.equal(markdown, [
+    "### Individual orders",
+    "+ Bo - **5.000 ₫**",
     "",
-    "## Team 2",
-    "+ member\\.2 - 0 ₫"
+    "### Team 1: 50%",
+    "+ Cu - **24.000 ₫** (Team 1: 20.000 + Team 2: 3.000 + Team 3: 1.000)",
+    "",
+    "### Team 2: 33.34%",
+    "+ an - **17.000 ₫** (Team 2: 7.000 + Individual orders: 10.000)"
   ].join("\n"));
 });
 
@@ -377,15 +401,15 @@ test("bill preview numbers each person with the entered prefix across groups", (
     context
   );
   assert.equal(markdown, [
-    "## Individual orders",
-    "+ Yyy1 - bu - 45.000 ₫",
+    "### Individual orders",
+    "+ Yyy1 - bu - **45.000 ₫**",
     "",
-    "## Team 1",
-    "+ Yyy2 - su1 - 42.000 ₫",
-    "+ Yyy3 - ben - 14.000 ₫",
+    "### Team 1",
+    "+ Yyy2 - su1 - **42.000 ₫**",
+    "+ Yyy3 - ben - **14.000 ₫**",
     "",
-    "## Team 2",
-    "+ Yyy4 - su3 - 46.000 ₫"
+    "### Team 2",
+    "+ Yyy4 - su3 - **46.000 ₫**"
   ].join("\n"));
 });
 

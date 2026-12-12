@@ -51,6 +51,7 @@ def create_player_state(initial_players):
             "tier": values["tier"],
             "stars": values["stars"],
             "win_streak": 0,
+            "lose_streak": 0,
             "play_streak": 0,
             "off_streak": 0,
         }
@@ -72,6 +73,8 @@ def create_default_data():
         "hidden_match_ids": [],
         "match_logs": [],
         "next_match_id": 1,
+        # Admin-chosen look per player name (e.g. "mythic", "rusty"); display only.
+        "player_styles": {},
     }
 
 
@@ -246,6 +249,9 @@ def load_data():
     for key, value in defaults.items():
         loaded_data.setdefault(key, copy.deepcopy(value))
 
+    if not isinstance(loaded_data.get("player_styles"), dict):
+        loaded_data["player_styles"] = {}
+
     required_lists = (
         "users",
         "deleted_players",
@@ -299,6 +305,13 @@ def load_data():
             or any(
                 not 0 <= state[field] <= 100000
                 for field in ("win_streak", "play_streak", "off_streak")
+            )
+            or (
+                "lose_streak" in state
+                and (
+                    not is_plain_int(state["lose_streak"])
+                    or not 0 <= state["lose_streak"] <= 100000
+                )
             )
         ):
             raise RuntimeError(

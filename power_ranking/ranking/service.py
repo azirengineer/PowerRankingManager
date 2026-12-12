@@ -91,6 +91,18 @@ def parse_match_date(value):
     )
 
 
+# Which streaks a match counts toward. A streak that is not counted is left
+# unchanged by that match (no increase, no reset, no reward or penalty).
+# Records saved before this existed count every streak.
+MATCH_STREAK_KEYS = ("win", "lose", "play", "off")
+
+
+def match_streak_flags(record):
+    flags = record.get("streaks") if isinstance(record, dict) else None
+    flags = flags if isinstance(flags, dict) else {}
+    return {key: flags.get(key, True) is not False for key in MATCH_STREAK_KEYS}
+
+
 def validate_match_record(body):
     if not isinstance(body, dict):
         raise ValueError("Match data must be a JSON object.")
@@ -172,10 +184,17 @@ def validate_match_record(body):
 
     normalized_results.sort(key=lambda item: item["rank"])
 
+    streaks = body.get("streaks", {})
+    if not isinstance(streaks, dict) or any(
+        not isinstance(streaks.get(key, True), bool) for key in MATCH_STREAK_KEYS
+    ):
+        raise ValueError("Streak options must be true or false.")
+
     return {
         "date": match_date,
         "team_count": team_count,
         "results": normalized_results,
+        "streaks": {key: streaks.get(key, True) for key in MATCH_STREAK_KEYS},
     }
 
 
@@ -260,41 +279,61 @@ def apply_match_record(players, record, log_events=None):
     # Track streak rewards and penalties separately.
     streak_adjustments = {}
     streak_reasons = {}
+    counts = match_streak_flags(record)
 
     for name, player in players.items():
         rank = rank_by_player.get(name)
 
         if rank is None:
-            player["win_streak"] = 0
-            player["play_streak"] = 0
-            player["off_streak"] += 1
+            if counts["win"]:
+                player["win_streak"] = 0
+            if counts["lose"]:
+                player["lose_streak"] = 0
+            if counts["play"]:
+                player["play_streak"] = 0
 
-            if player["off_streak"] % 2 == 0:
-                streak_adjustments[name] = -1
-                streak_reasons[name] = (
-                    "Absent for 2 consecutive matches: -1 star"
-                )
+            if counts["off"]:
+                player["off_streak"] += 1
+
+                if player["off_streak"] >= 2:
+                    streak_adjustments[name] = -1
+                    streak_reasons[name] = (
+                        "Absent for 2 consecutive matches: -1 star"
+                    )
+                    player["off_streak"] = 0
 
             continue
 
-        player["off_streak"] = 0
-        player["play_streak"] += 1
+        if counts["off"]:
+            player["off_streak"] = 0
+        if counts["play"]:
+            player["play_streak"] += 1
 
-        if rank == 1:
-            player["win_streak"] += 1
-        else:
-            player["win_streak"] = 0
+        if counts["win"]:
+            if rank == 1:
+                player["win_streak"] += 1
+            else:
+                player["win_streak"] = 0
+
+        # Losing streak: consecutive matches finished in last place.
+        # Tracked for display only; it does not change stars.
+        if counts["lose"]:
+            if rank == team_count:
+                player["lose_streak"] = player.get("lose_streak", 0) + 1
+            else:
+                player["lose_streak"] = 0
 
         adjustment = 0
         reasons = []
 
-        if player["win_streak"] == 3:
+        if counts["win"] and player["win_streak"] == 3:
             adjustment += 1
             reasons.append("Won 3 consecutive matches: +1 star")
 
-        if player["play_streak"] % 3 == 0:
+        if counts["play"] and player["play_streak"] >= 3:
             adjustment += 1
             reasons.append("Played 3 consecutive matches: +1 star")
+            player["play_streak"] = 0
 
         if adjustment:
             streak_adjustments[name] = adjustment
@@ -343,6 +382,7 @@ def make_history_entry(record):
         "date": record["date"],
         "team_count": record["team_count"],
         "results": copy.deepcopy(record["results"]),
+        "streaks": match_streak_flags(record),
         "participants": sorted(
             name
             for result in record["results"]
@@ -474,6 +514,9 @@ def rebuild_ranking():
                     "off_streak",
                 ):
                     player[field] = edit["state"][field]
+                # Edits saved before lose_streak existed keep the replayed value.
+                if "lose_streak" in edit["state"]:
+                    player["lose_streak"] = edit["state"]["lose_streak"]
             edit_index += 1
 
     for record in remaining_records:
@@ -492,8 +535,10 @@ def player_rows():
             "tier_points": TIER_POINTS[player["tier"]],
             "stars": player["stars"],
             "win_streak": player["win_streak"],
+            "lose_streak": player.get("lose_streak", 0),
             "play_streak": player["play_streak"],
             "off_streak": player["off_streak"],
+            "style": data.get("player_styles", {}).get(name, ""),
         }
         for name, player in data["players"].items()
     ]
@@ -512,6 +557,52 @@ def player_rows():
 def hidden_match_count():
     record_ids = {record["id"] for record in data["match_records"]}
     return len(record_ids & set(data["hidden_match_ids"]))
+
+
+def last_player_edit_batch():
+    """
+    The most recent save of player edits: the trailing manual edits that share
+    one batch (an edit saved without a batch is a batch of its own).
+    """
+    edits = data["manual_ranking_edits"]
+    if not edits:
+        return []
+    batch = edits[-1].get("batch")
+    if batch is None:
+        return [edits[-1]]
+    count = 0
+    for edit in reversed(edits):
+        if edit.get("batch") != batch:
+            break
+        count += 1
+    return edits[-count:]
+
+
+def last_player_edit_undo_problem(batch):
+    """Why the last edit cannot be undone, or None if it can."""
+    if not batch:
+        return "There is no player edit to undo."
+    if any(not isinstance(edit.get("previous"), dict) for edit in batch):
+        return "This edit was saved before undo existed, so it cannot be undone."
+    latest_match = max((record["id"] for record in data["match_records"]), default=0)
+    if latest_match > batch[0]["after_match_id"]:
+        return "A match was recorded after this edit, so it can no longer be undone."
+    if any(edit["player"] not in data["players"] for edit in batch):
+        return "A player in this edit was removed, so it cannot be undone."
+    return None
+
+
+def last_player_edit_info():
+    batch = last_player_edit_batch()
+    if not batch:
+        return None
+    problem = last_player_edit_undo_problem(batch)
+    return {
+        "names": [edit["player"] for edit in batch],
+        "edited_at": batch[-1].get("edited_at"),
+        "undoable": problem is None,
+        "reason": problem,
+    }
 
 
 def build_state(handler):
@@ -541,5 +632,22 @@ def build_state(handler):
         )
         result["source_match_count"] = len(data["match_records"])
         result["hidden_match_count"] = hidden_match_count()
+        result["last_player_edit"] = last_player_edit_info()
 
     return result
+
+
+def backfill_lose_streaks():
+    """Fill lose_streak for data saved before it existed by replaying matches."""
+    with DATA_LOCK:
+        if all("lose_streak" in player for player in data["players"].values()):
+            return
+        try:
+            rebuild_ranking()
+        except ValueError:
+            for player in data["players"].values():
+                player.setdefault("lose_streak", 0)
+        save_data()
+
+
+backfill_lose_streaks()

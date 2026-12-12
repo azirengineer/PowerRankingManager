@@ -4,16 +4,28 @@
     const form = event.target;
     if (!(form instanceof HTMLFormElement) || form.id !== "match-form") return;
 
-    const summary = $("#match-result-summary");
-    summary?.classList.add("resetting");
-
+    // Let the browser restore date and streak switches first.
     setTimeout(() => {
-      if (!form.isConnected) return;
-      buildTeamFields();
-      applyPlayerSearch();
-      updateMatchSummary();
-      setTimeout(() => summary?.classList.remove("resetting"), 50);
+      if (form.isConnected) resetMatchBoard();
     }, 0);
+  }
+
+  // Follow a renamed player in state kept only in this browser.
+  function renamePlayerInClientState(oldName, newName) {
+    renamePlayerInRandomTeams(oldName, newName);
+    if (randomTeamSelection) {
+      randomTeamSelection = new Set([...randomTeamSelection].map(name => (name === oldName ? newName : name)));
+    }
+    if (matchAssignments.has(oldName)) {
+      matchAssignments.set(newName, matchAssignments.get(oldName));
+      matchAssignments.delete(oldName);
+    }
+    if (matchSelectedName === oldName) matchSelectedName = newName;
+    if (rankingBulkDraft.has(oldName)) {
+      rankingBulkDraft.set(newName, rankingBulkDraft.get(oldName));
+      rankingBulkDraft.delete(oldName);
+    }
+    if (rankingBulkSelected.delete(oldName)) rankingBulkSelected.add(newName);
   }
 
   async function onSubmit(event) {
@@ -23,6 +35,12 @@
     event.preventDefault();
 
     try {
+      if (form.id === "rk-bulk-form") {
+        applyRankingBulkForm(form);
+        renderApp();
+        return;
+      }
+
       if (form.id === "bootstrap-form") {
         await submitForm(
           form,
@@ -81,12 +99,15 @@
         }
 
         const values = formObject(form);
-        const name = form.dataset.name;
+        let name = form.dataset.name;
+        const newName = String(values.new_name || "").trim();
+        if (!newName) throw new Error("The player name cannot be empty.");
 
         for (const field of [
           "tier",
           "stars",
           "win_streak",
+          "lose_streak",
           "play_streak",
           "off_streak"
         ]) {
@@ -105,10 +126,32 @@
           throw new Error("Stars must be an integer from 0 to 10.");
         }
 
-        for (const field of ["win_streak", "play_streak", "off_streak"]) {
+        for (const field of ["win_streak", "lose_streak", "play_streak", "off_streak"]) {
           if (values[field] < 0) {
             throw new Error(`${field} must be a non-negative integer.`);
           }
+        }
+
+        if (values.win_streak > 0 && values.lose_streak > 0) {
+          throw new Error("A player on a win streak cannot have a lose streak (set one of them to 0).");
+        }
+
+        const newStyle = String(values.style || "");
+        const styleChanged = newStyle !== (form.dataset.style || "");
+
+        if (newName !== name) {
+          await request("/admin/players/rename", {
+            method: "POST",
+            body: { old_name: name, new_name: newName }
+          });
+          renamePlayerInClientState(name, newName);
+          name = newName;
+          form.dataset.name = newName;
+        }
+
+        if (styleChanged) {
+          await request("/admin/players/style", { method: "POST", body: { name, style: newStyle } });
+          form.dataset.style = newStyle;
         }
 
         await request(`/admin/players/${encodeURIComponent(name)}`, {
@@ -117,6 +160,7 @@
             tier: values.tier,
             stars: values.stars,
             win_streak: values.win_streak,
+            lose_streak: values.lose_streak,
             play_streak: values.play_streak,
             off_streak: values.off_streak
           }
@@ -149,42 +193,19 @@
         );
 
       } else if (form.id === "match-form") {
-        const count = Number(form.elements.team_count.value);
-        const assignments = $$("[name='player_rank']", form);
-
-        const results = Array.from({ length: count }, (_, i) => ({
-          rank: i + 1,
-          members: []
-        }));
-
-        const seenPlayers = new Set();
-
-        for (const select of assignments) {
-          const playerName = select.dataset.player;
-          const selectedRank = select.value;
-
-          if (!selectedRank) continue;
-
-          if (seenPlayers.has(playerName)) {
-            throw new Error(`${playerName} is selected more than once.`);
-          }
-
-          seenPlayers.add(playerName);
-
-          const rank = Number(selectedRank);
-
-          if (rank < 1 || rank > count) {
-            throw new Error(`Invalid rank for ${playerName}.`);
-          }
-
-          results[rank - 1].members.push(playerName);
-        }
-
+        const count = matchRankCount;
+        const results = Array.from({ length: count }, (_, i) => ({ rank: i + 1, members: [] }));
+        matchAssignments.forEach((rank, playerName) => {
+          if (rank >= 1 && rank <= count) results[rank - 1].members.push(playerName);
+        });
         const emptyRank = results.find(result => result.members.length === 0);
-
         if (emptyRank) {
           throw new Error(`Assign at least one player to Rank ${emptyRank.rank}.`);
         }
+        const previews = [...matchAssignments].map(([playerName, rank]) => {
+          const player = (state.players || []).find(item => item.name === playerName);
+          return player ? { name: playerName, preview: matchPreview(player, rank) } : null;
+        }).filter(Boolean);
 
         const saveButton = form.querySelector("button[type='submit']");
         saveButton.classList.add("is-saving");
@@ -195,7 +216,10 @@
             body: {
               date: form.elements.date.value,
               team_count: count,
-              results
+              results,
+              streaks: Object.fromEntries(["win", "lose", "play", "off"].map(key => [
+                key, form.elements[`streak_${key}`]?.checked !== false
+              ]))
             }
           });
         } catch (error) {
@@ -207,32 +231,18 @@
         saveButton.classList.add("is-saved");
         saveButton.textContent = "Saved ✓";
         showNotice("Match result saved.");
-        await new Promise(resolve => setTimeout(resolve, 600));
+        await showMatchCelebration(results, previews);
+        matchAssignments = new Map();
+        matchSelectedName = null;
+        matchSearch = "";
+        matchStep = 1;
         await refreshState();
-        await new Promise(resolve => {
-          const startY = window.scrollY;
-          if (startY <= 0) return resolve();
-          const root = document.documentElement;
-          const duration = Math.min(1600, Math.max(700, startY * 0.6));
-          const t0 = performance.now();
-          root.style.scrollBehavior = "auto";
-          const step = now => {
-            const p = Math.min((now - t0) / duration, 1);
-            const eased = -(Math.cos(Math.PI * p) - 1) / 2;
-            window.scrollTo(0, startY * (1 - eased));
-            if (p < 1) {
-              requestAnimationFrame(step);
-            } else {
-              root.style.scrollBehavior = "";
-              resolve();
-            }
-          };
-          requestAnimationFrame(step);
-        });
+        window.scrollTo({ top: 0, behavior: "smooth" });
 
       } else if (form.id === "add-drink-shop-form") {
         const name = String(formObject(form).shop_name || "").trim();
         if (!name) throw new Error("Enter a shop name.");
+        if (!await confirmLeaveDrinkMenu()) return;
         const newShop = { id: drinkMenuId(), name, menu: [] };
         const shopButton = form.querySelector("button[type='submit']");
         shopButton?.classList.add("is-saving");
@@ -263,6 +273,8 @@
         openDrinkShopMenuId = null;
         renameDrinkShopId = null;
         drinkMenuDraft = [];
+        addingDrinkShop = false;
+        activeDrinkTab = "menu";
         showNotice("Shop added.");
         renderApp();
 
@@ -284,26 +296,7 @@
         renderApp();
 
       } else if (form.id === "drink-menu-form") {
-        const menu = readDrinkMenuForm().filter(item => (
-          item.name || Object.values(item.prices).some(price => price !== null)
-        ));
-        if (menu.some(item => !item.name)) {
-          throw new Error("Enter a name for each menu item with a price.");
-        }
-        const menuById = new Map(menu.map(item => [item.id, item]));
-        const conflicts = state.drink_shop.orders.filter(order => (
-          order.shop_id === activeDrinkShopId
-          && (!menuById.has(order.item_id)
-            || (menuById.get(order.item_id).category === "topping" && order.topping_ids.length)
-            || order.topping_ids.some(id => menuById.get(id)?.category !== "topping"))
-        ));
-        if (conflicts.length) {
-          const names = [...new Set(conflicts.map(order => order.person))].join(", ");
-          throw new Error(
-            "Cannot save: existing orders (" + names + ") use items whose type changed or were removed. "
-            + "Delete those orders first."
-          );
-        }
+        const menu = prepareDrinkMenuForSave(readDrinkMenuForm());
         const saveMenuButton = form.querySelector("button[type='submit']");
         saveMenuButton?.classList.remove("needs-save");
         saveMenuButton?.classList.add("is-saving");
@@ -322,45 +315,9 @@
           saveMenuButton.textContent = "Saved ✓";
           await new Promise(resolve => setTimeout(resolve, 900));
         }
+        drinkMenuDraft = null; // rebuild from the saved menu (drops blank rows)
         showNotice("Drink menu saved.");
         renderApp();
-
-      } else if (form.id === "drink-settlement-form") {
-        const draft = readDrinkSettlementDraft(form);
-        drinkSettlementDrafts.set(form.dataset.shopId, draft);
-        const result = calculateDrinkSettlement(form.dataset.shopId, draft);
-        const calcButton = form.querySelector("button[type='submit']");
-        if (calcButton) {
-          calcButton.classList.add("is-saving");
-          calcButton.disabled = true;
-          await new Promise(resolve => setTimeout(resolve, 450));
-          calcButton.classList.remove("is-saving");
-          calcButton.classList.add("is-saved");
-          calcButton.textContent = "Calculated ✓";
-          await new Promise(resolve => setTimeout(resolve, 550));
-        }
-        drinkSettlementResults.set(form.dataset.shopId, result);
-        renderApp();
-        const resultEl = $("#drink-settlement-result");
-        if (resultEl) {
-          resultEl.classList.add("result-enter");
-          const targetY = Math.max(0, resultEl.getBoundingClientRect().top + window.scrollY - 16);
-          const startY = window.scrollY;
-          const dist = targetY - startY;
-          if (Math.abs(dist) > 4) {
-            const root = document.documentElement;
-            const duration = Math.min(1200, Math.max(600, Math.abs(dist) * 0.8));
-            const t0 = performance.now();
-            root.style.scrollBehavior = "auto";
-            const step = now => {
-              const p = Math.min((now - t0) / duration, 1);
-              const eased = -(Math.cos(Math.PI * p) - 1) / 2;
-              window.scrollTo(0, startY + dist * eased);
-              if (p < 1) requestAnimationFrame(step); else root.style.scrollBehavior = "";
-            };
-            requestAnimationFrame(step);
-          }
-        }
 
       } else if (form.id === "drink-order-form") {
         if (!roleIs("Admin", "Operator")) {
@@ -375,6 +332,8 @@
           :           $$("[name='topping_ids']:checked", form)
                       .map(input => input.value);
         const isToppingOrder = selectedItem?.category === "topping";
+        const note = String(values.note || "").trim();
+        if (!isToppingOrder && !values.size) throw new Error("Choose a size.");
         const order = {
           id: state.drink_shop.next_order_id,
           person: String(values.person || "").trim(),
@@ -382,7 +341,8 @@
           item_id: values.item_id,
           size: isToppingOrder ? "S" : values.size,
           quantity: Number(values.quantity),
-          topping_ids: toppingIds
+          topping_ids: toppingIds,
+          ...(note ? { note } : {})
         };
         const orders = [...state.drink_shop.orders, order];
         const addButton = form.querySelector("button[type='submit']");

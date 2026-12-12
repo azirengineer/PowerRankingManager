@@ -4,28 +4,44 @@
     if (event.target.form?.id === "drink-menu-form") {
       refreshDrinkMenuSaveState();
     }
+    if (event.target.form?.id === "drink-order-form") {
+      syncDrinkOrderForm();
+      return;
+    }
+    if (event.target.closest?.(".drink-order-filters")) {
+      readDrinkOrderFilter();
+      return;
+    }
+
+    if (event.target.matches?.("[data-bulk-select]")) {
+      setRankingBulkSelection(event.target.dataset.name, event.target.checked);
+      renderApp();
+      return;
+    }
+    if (event.target.id === "rk-bulk-all") {
+      setRankingBulkSelection(event.target.checked ? "all" : "none");
+      renderApp();
+      return;
+    }
 
     if (event.target.id === "players-import-file") {
       await importPlayersFile(event.target);
 
+    } else if (event.target.id === "ranking-import-file") {
+      await importRankingFile(event.target);
+
     } else if (event.target.id === "drink-menu-import-file") {
       await importDrinkMenuFile(event.target);
 
+    } else if (event.target.id === "drink-shop-image-file") {
+      try {
+        await importDrinkShopImage(event.target);
+      } catch (error) {
+        showNotice(error.message, "error");
+      }
+
     } else if (event.target.id === "theme-select") {
       setTheme(event.target.value);
-
-    } else if (event.target.id === "settlement-team-count") {
-      const form = event.target.form;
-      if (form) updateDrinkSettlementTeamFields(form);
-
-    } else if (event.target.matches("[name='menu-category']")) {
-      const row = event.target.closest("tr");
-      const isTopping = event.target.value === "topping";
-      for (const size of ["M", "L"]) {
-        const input = $(`[name="price-${size}"]`, row);
-        if (isTopping) input.value = "";
-        input.disabled = isTopping;
-      }
 
     } else if (event.target.matches("[name='item_id']")) {
       const activeShop = state.drink_shop.shops.find(
@@ -68,13 +84,16 @@
       updateRandomTeamSelection();
       clearRandomTeamOptions();
 
-    } else if (
-      event.target.id === "random-team-count"
-    ) {
-      clearRandomTeamOptions();
+    } else if (event.target.matches(".random-tier-all")) {
+      setRandomTierSelection(event.target.dataset.tier, event.target.checked);
 
-    } else if (event.target.id === "team-count") {
-      buildTeamFields();
+    } else if (event.target.matches("#match-form input[name^='streak_']")) {
+      // Streak switches change the star preview.
+      updateMatchSettingsSummary();
+      renderMatchBoard();
+
+    } else if (event.target.matches("#match-form input[name='date']")) {
+      updateMatchSettingsSummary();
 
     } else if (event.target.matches("[data-select-all-players]")) {
       $$("input[name='selected-player']").forEach(input => {
@@ -84,9 +103,6 @@
 
     } else if (event.target.matches("input[name='selected-player']")) {
       updateSelectedPlayersAction();
-
-    } else if (event.target.matches("[name='player_rank']")) {
-      updateMatchSummary();
 
     } else if (event.target.id === "export-date") {
       const filenameInput = $("#export-filename");
@@ -99,6 +115,15 @@
     }
   }
 
+  // Win and lose streaks exclude each other: when one goes above 0 in the
+  // Edit player form, the other is set to 0.
+  function resetOppositeStreak(input) {
+    const opposite = { win_streak: "lose_streak", lose_streak: "win_streak" }[input?.name];
+    if (!opposite || !(Number(input.value) > 0)) return;
+    const other = input.form?.querySelector(`input[name="${opposite}"]`);
+    if (other && Number(other.value) !== 0) other.value = "0";
+  }
+
   function updateRandomTeamSelection() {
     const inputs = $$("input[name='random-player']");
     const checkedCount = inputs.filter(input => input.checked).length;
@@ -106,23 +131,35 @@
     const selectAll = $("#random-select-all");
 
     if (countLabel) {
-      countLabel.textContent = `Players (${checkedCount}/${inputs.length})`;
+      countLabel.textContent = `${checkedCount}/${inputs.length} selected`;
     }
     if (selectAll) {
       selectAll.checked = inputs.length > 0 && checkedCount === inputs.length;
       selectAll.indeterminate = checkedCount > 0 && checkedCount < inputs.length;
     }
+    $$(".rt-tier").forEach(group => {
+      const tierInputs = $$("input[name='random-player']", group);
+      const tierChecked = tierInputs.filter(input => input.checked).length;
+      const count = $(".rt-tier-count", group);
+      if (count) count.textContent = `${tierChecked}/${tierInputs.length}`;
+      const all = $(".random-tier-all", group);
+      if (all) {
+        all.checked = tierInputs.length > 0 && tierChecked === tierInputs.length;
+        all.indeterminate = tierChecked > 0 && tierChecked < tierInputs.length;
+      }
+    });
   }
 
+  // The selection or team count changed: the shown result no longer fits, so it
+  // moves to the history (Previous brings it back) and the result is cleared.
   function clearRandomTeamOptions() {
-    randomTeamOption = null;
-    const container = $("#random-team-results");
-    if (container) {
-      container.innerHTML =
-        `<p class="muted">Your selection changed. Reroll teams to see a new result.</p>`;
+    if (randomTeamOption) {
+      randomTeamHistory.push(randomTeamOption);
+      randomTeamHistory = randomTeamHistory.slice(-10);
     }
-    const generateButton = $("[data-action='generate-random-teams']");
-    if (generateButton) generateButton.textContent = "Randomize teams";
+    randomTeamOption = null;
+    saveRandomTeamsState();
+    renderRandomTeamOption(null);
   }
 
   function updateSelectedPlayersAction() {
@@ -145,23 +182,39 @@
   }
 
   function onInput(event) {
+    if (event.target.form?.id === "rk-bulk-form" && event.target.name) {
+      rankingBulkFormValues[event.target.name] = event.target.value;
+    }
     if (event.target.form?.id === "drink-menu-form") {
       refreshDrinkMenuSaveState();
     } else if (event.target.form?.id === "drink-order-form") {
       refreshDrinkOrderSubmitState();
+      if (event.target.name === "quantity") syncDrinkOrderForm();
+      if (event.target.name === "note") autoSizeDrinkOrderNote(event.target);
     }
 
-    if (event.target.id === "drink-bill-preview-prefix") {
+    if (event.target.id === "drink-order-search") {
+      readDrinkOrderFilter();
+
+    } else if (event.target.id === "drink-menu-search") {
+      readDrinkMenuFilter();
+
+    } else if (event.target.matches?.("#edit-player-form input[name='win_streak'], #edit-player-form input[name='lose_streak']")) {
+      resetOppositeStreak(event.target);
+
+    } else if (event.target.id === "random-player-search") {
+      randomPlayerSearch = event.target.value;
+      applyRandomPlayerSearch();
+
+    } else if (event.target.id === "drink-shop-search") {
+      drinkShopSearch = event.target.value;
+      applyDrinkShopSearch();
+
+    } else if (event.target.id === "drink-bill-preview-prefix") {
       updateDrinkBillPreview();
 
-    } else if (event.target.form?.id === "drink-settlement-form") {
-      const form = event.target.form;
-      rememberDrinkSettlementDraft(form);
-      drinkSettlementResults.delete(form.dataset.shopId);
-      const result = $("#drink-settlement-result");
-      if (result) {
-        result.innerHTML = `<p class="muted small">Inputs changed. Calculate the bill again to refresh the results.</p>`;
-      }
+    } else if (/^settle-(fee|discount|pct-\d)$/.test(event.target.id || "")) {
+      updateDrinkSettlementField(event.target);
 
     } else if (event.target.id === "player-search") {
       applyPlayerSearch();

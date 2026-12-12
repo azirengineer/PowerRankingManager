@@ -175,10 +175,90 @@
     `;
   }
 
+  /* ---- Tier picker: a custom dropdown whose list opens attached to the
+     field (one shape, shared border), instead of the browser's own list. ---- */
+  function tierSelectMarkup(tier) {
+    return `
+      <div class="tier-select" data-tier-select>
+        <input type="hidden" name="tier" value="${tier}">
+        <button type="button" class="tier-select-btn" id="edit-tier"
+          data-action="tier-select-toggle" aria-haspopup="listbox" aria-expanded="false">
+          <span class="tier-select-value">Tier ${tier}</span>
+          <span class="tier-select-chevron" aria-hidden="true"></span>
+        </button>
+        <ul class="tier-select-list" role="listbox" aria-labelledby="edit-tier" hidden>
+          ${[1, 2, 3, 4, 5].map(t => `
+            <li role="option" class="tier-select-option" data-action="tier-select-pick" data-value="${t}"
+              aria-selected="${t === tier}" tabindex="-1">
+              <span>Tier ${t}</span>
+              <span class="tier-select-check" aria-hidden="true">✓</span>
+            </li>
+          `).join("")}
+        </ul>
+      </div>
+    `;
+  }
+
+  function setTierSelectOpen(wrap, open) {
+    if (!wrap) return;
+    const list = wrap.querySelector(".tier-select-list");
+    const button = wrap.querySelector(".tier-select-btn");
+    list.hidden = !open;
+    wrap.classList.toggle("is-open", open);
+    button.setAttribute("aria-expanded", String(open));
+    if (open) {
+      (list.querySelector('[aria-selected="true"]') || list.firstElementChild)?.focus();
+    }
+  }
+
+  function pickTierSelect(option) {
+    const wrap = option.closest("[data-tier-select]");
+    const value = option.dataset.value;
+    wrap.querySelector('input[name="tier"]').value = value;
+    wrap.querySelector(".tier-select-value").textContent = `Tier ${value}`;
+    wrap.querySelectorAll(".tier-select-option").forEach(item => {
+      item.setAttribute("aria-selected", String(item === option));
+    });
+    setTierSelectOpen(wrap, false);
+    wrap.querySelector(".tier-select-btn").focus();
+  }
+
+  function closeTierSelects(except = null) {
+    document.querySelectorAll("[data-tier-select].is-open").forEach(wrap => {
+      if (wrap !== except) setTierSelectOpen(wrap, false);
+    });
+  }
+
+  // Arrow keys move, Enter/Space pick, Esc closes (returns true if handled).
+  function handleTierSelectKey(event) {
+    const wrap = event.target.closest?.("[data-tier-select]");
+    if (!wrap) return false;
+    const open = wrap.classList.contains("is-open");
+    if (event.target.matches(".tier-select-btn") && !open && ["ArrowDown", "ArrowUp"].includes(event.key)) {
+      setTierSelectOpen(wrap, true);
+      return true;
+    }
+    if (!open || !event.target.matches(".tier-select-option")) return false;
+    const options = [...wrap.querySelectorAll(".tier-select-option")];
+    const index = options.indexOf(event.target);
+    if (event.key === "ArrowDown") options[Math.min(index + 1, options.length - 1)].focus();
+    else if (event.key === "ArrowUp") options[Math.max(index - 1, 0)].focus();
+    else if (event.key === "Enter" || event.key === " ") pickTierSelect(event.target);
+    else if (event.key === "Escape") {
+      setTierSelectOpen(wrap, false);
+      wrap.querySelector(".tier-select-btn").focus();
+    } else if (event.key === "Tab") {
+      setTierSelectOpen(wrap, false);
+      return false;
+    } else return false;
+    return true;
+  }
+
   // Render the Edit Player modal with direct streak controls.
   function editPlayerModal(player) {
     const streaks = [
       ["win_streak", "Win streak", "Consecutive wins"],
+      ["lose_streak", "Lose streak", "Consecutive last places"],
       ["play_streak", "Play streak", "Consecutive matches played"],
       ["off_streak", "Off streak", "Consecutive matches missed"]
     ];
@@ -191,17 +271,34 @@
           <h2 id="edit-player-title">Edit player</h2>
           <p class="muted player-name-line"><span class="player-icon" aria-hidden="true">⚽</span>${escapeHtml(player.name)}</p>
 
-          <form id="edit-player-form" data-name="${escapeHtml(player.name)}">
+          <form id="edit-player-form" data-name="${escapeHtml(player.name)}" data-style="${escapeHtml(playerStyleOf(player))}">
+            <div class="field">
+              <label for="edit-name">Name</label>
+              <input id="edit-name" name="new_name" type="text" required maxlength="60"
+                autocomplete="off" value="${escapeHtml(player.name)}">
+              <p class="muted small">Renaming also updates match history and logs.</p>
+            </div>
+
+            <fieldset class="pstyle-pick">
+              <legend>Special look</legend>
+              <label class="pstyle-option">
+                <input type="radio" name="style" value="" ${playerStyleOf(player) ? "" : "checked"}>
+                <span class="pstyle-sample">${escapeHtml(player.name)}</span>
+                <small>Normal</small>
+              </label>
+              ${Object.entries(PLAYER_STYLES).map(([key, item]) => `
+                <label class="pstyle-option" title="${escapeHtml(item.note)}">
+                  <input type="radio" name="style" value="${key}" ${playerStyleOf(player) === key ? "checked" : ""}>
+                  <span class="pstyle-sample" data-pstyle="${key}">${escapeHtml(player.name)}</span>
+                  <small>${item.icon ? `${item.icon} ` : ""}${item.label}</small>
+                </label>
+              `).join("")}
+            </fieldset>
+
             <div class="form-grid">
               <div class="field">
                 <label for="edit-tier">Tier</label>
-                <select id="edit-tier" name="tier" required>
-                  ${[1, 2, 3, 4, 5].map(t => `
-                    <option value="${t}" ${Number(player.tier) === t ? "selected" : ""}>
-                      Tier ${t}
-                    </option>
-                  `).join("")}
-                </select>
+                ${tierSelectMarkup(Number(player.tier))}
               </div>
 
               <div class="field">
@@ -212,9 +309,9 @@
               </div>
             </div>
 
-            <h3 style="margin-top:22px;margin-bottom:4px">Streak settings</h3>
-            <p class="muted small">Use − and + to adjust each value.</p>
+            <h3 class="streak-title">Streak settings</h3>
 
+            <div class="streak-grid">
             ${streaks.map(([field, label, description]) => `
               <div class="streak-control">
                 <div>
@@ -240,6 +337,7 @@
                 </div>
               </div>
             `).join("")}
+            </div>
 
             <div class="edit-modal-actions">
               <button type="button" class="ghost"

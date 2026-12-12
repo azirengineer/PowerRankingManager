@@ -1,7 +1,7 @@
 "use strict";
 
   // In-page replacements for window.confirm / window.prompt.
-  function openAppDialog({ message, input, confirmText, cancelText, danger }) {
+  function openAppDialog({ message, input, confirmText, cancelText, danger, extraText }) {
     return new Promise(resolve => {
       const previousFocus = document.activeElement;
       const backdrop = document.createElement("div");
@@ -9,15 +9,23 @@
       backdrop.innerHTML = `
         <div class="edit-modal app-dialog" role="alertdialog" aria-modal="true">
           <p class="app-dialog-message"></p>
-          ${input ? `<input class="app-dialog-input" type="${input.type || "text"}" autocomplete="off">` : ""}
+          ${input ? (input.type === "secret"
+            // A masked text field, not type="password": the browser then does not
+            // offer to save or update the account password with this key.
+            ? `<input class="app-dialog-input app-dialog-secret" type="text" autocomplete="off"
+                autocapitalize="off" autocorrect="off" spellcheck="false"
+                data-lpignore="true" data-1p-ignore="true" data-bwignore="true">`
+            : `<input class="app-dialog-input" type="${input.type || "text"}" autocomplete="off">`) : ""}
           <div class="edit-modal-actions">
             <button type="button" data-dialog="cancel"></button>
+            ${extraText ? `<button type="button" data-dialog="extra"></button>` : ""}
             <button type="button" data-dialog="ok" class="${danger ? "danger" : "primary"}"></button>
           </div>
         </div>`;
       $(".app-dialog-message", backdrop).textContent = message;
       $("[data-dialog='cancel']", backdrop).textContent = cancelText;
       $("[data-dialog='ok']", backdrop).textContent = confirmText;
+      if (extraText) $("[data-dialog='extra']", backdrop).textContent = extraText;
       const field = $(".app-dialog-input", backdrop);
 
       let closed = false;
@@ -51,6 +59,7 @@
         const action = event.target.closest("[data-dialog]")?.dataset.dialog;
         if (action === "ok") accept();
         else if (action === "cancel") cancel();
+        else if (action === "extra") close("extra");
       });
       document.addEventListener("keydown", onKey, true);
       document.body.appendChild(backdrop);
@@ -65,6 +74,12 @@
       cancelText: options.cancelText || "Cancel",
       danger: options.danger ?? /delete|remove|clear/i.test(message)
     });
+  }
+
+  // Three-way choice: resolves "confirm", "extra" or "cancel".
+  async function appChoice(message, { confirmText = "OK", extraText, cancelText = "Cancel" } = {}) {
+    const value = await openAppDialog({ message, confirmText, extraText, cancelText, danger: false });
+    return value === true ? "confirm" : value === "extra" ? "extra" : "cancel";
   }
 
   function appPrompt(message, options = {}) {

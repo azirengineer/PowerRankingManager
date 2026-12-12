@@ -44,9 +44,8 @@
       <label class="theme-control" for="theme-select">
         <span>Theme</span>
         <select id="theme-select" aria-label="Color theme">
-          <option value="ocean" ${activeTheme === "ocean" ? "selected" : ""}>Ocean</option>
-          <option value="midnight" ${activeTheme === "midnight" ? "selected" : ""}>Midnight</option>
           <option value="light" ${activeTheme === "light" ? "selected" : ""}>Light</option>
+          <option value="dark" ${activeTheme === "dark" ? "selected" : ""}>Dark</option>
         </select>
       </label>
     `;
@@ -216,9 +215,8 @@
     const tabs = [
       ["ranking", "Ranking"],
       ["random-teams", "Random teams"],
-      ["matches", "Record match"],
+      ["matches", "Matches"],
       ["drink-shop", "Drink orders"],
-      ["history", "Match history"],
       ...(roleIs("Admin") ? [["players", "Manage players"], ["users", "Manage users"]] : [])
     ];
 
@@ -312,6 +310,7 @@
           name: normalizePlayerName(player.name),
           stars: Math.max(0, Math.min(10, Number(player.stars) || 0)),
           winStreak: Math.max(0, Number(player.win_streak) || 0),
+          loseStreak: Math.max(0, Number(player.lose_streak) || 0),
           playStreak: Math.max(0, Number(player.play_streak) || 0),
           offStreak: Math.max(0, Number(player.off_streak) || 0)
         }))
@@ -330,9 +329,7 @@
       `## ${formatDateDDMM(dateValue)}`,
       ""
     ];
-    lines.push("Legend: 💠 Stars | 👑 Win streak | 🔥 Play streak | 🧊 Off streak", "");
-
-    const header = ["Tier", "Player", "💠", "👑", "🔥", "🧊"];
+    const header = ["Tier", "Player", "Stars", "Win streak", "Lose streak", "Play streak", "Off streak"];
     const rows = [];
 
     for (const { tier, players } of getRankingExportSections()) {
@@ -342,13 +339,14 @@
           player.name,
           String(player.stars),
           String(player.winStreak),
+          String(player.loseStreak),
           String(player.playStreak),
           String(player.offStreak)
         ]);
       });
     }
     if (!getExportPlayers().length) {
-      rows.push(["—", "No players", "—", "—", "—", "—"]);
+      rows.push(["—", "No players", "—", "—", "—", "—", "—"]);
     }
 
     const displayWidth = value => Array.from(value).reduce((width, character) => {
@@ -532,6 +530,273 @@
     showNotice("Markdown copied.");
   }
 
+  const RANKING_FILE_FORMAT = "power-ranking-ranking";
+  const RANKING_FILE_FIELDS = [
+    "tier", "stars", "win_streak", "lose_streak", "play_streak", "off_streak"
+  ];
+
+  // Ranking files are encrypted with AES-256-CBC. The key comes from the
+  // user's passphrase through PBKDF2-SHA256 with a random salt; each file
+  // also gets a random IV. Nothing about the passphrase is stored.
+  const RANKING_ENCRYPTED_FORMAT = "power-ranking-ranking-encrypted";
+  const RANKING_KDF_ITERATIONS = 250000;
+  const RANKING_KEY_MIN_LENGTH = 8;
+
+  function bytesToBase64(bytes) {
+    let text = "";
+    for (const byte of bytes) text += String.fromCharCode(byte);
+    return btoa(text);
+  }
+
+  function base64ToBytes(text) {
+    const raw = atob(String(text || ""));
+    return Uint8Array.from(raw, char => char.charCodeAt(0));
+  }
+
+  function requireWebCrypto() {
+    if (!window.crypto?.subtle) {
+      throw new Error(
+        "Encryption needs a secure page: open the app via https:// or http://localhost."
+      );
+    }
+  }
+
+  async function deriveRankingKey(passphrase, salt, iterations) {
+    const material = await crypto.subtle.importKey(
+      "raw", new TextEncoder().encode(passphrase), "PBKDF2", false, ["deriveKey"]
+    );
+    return crypto.subtle.deriveKey(
+      { name: "PBKDF2", hash: "SHA-256", salt, iterations },
+      material,
+      { name: "AES-CBC", length: 256 },
+      false,
+      ["encrypt", "decrypt"]
+    );
+  }
+
+  async function encryptRankingText(plainText, passphrase) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(16));
+    const key = await deriveRankingKey(passphrase, salt, RANKING_KDF_ITERATIONS);
+    const cipher = await crypto.subtle.encrypt(
+      { name: "AES-CBC", iv }, key, new TextEncoder().encode(plainText)
+    );
+    return {
+      format: RANKING_ENCRYPTED_FORMAT,
+      version: 1,
+      cipher: "AES-256-CBC",
+      kdf: "PBKDF2-SHA256",
+      iterations: RANKING_KDF_ITERATIONS,
+      salt: bytesToBase64(salt),
+      iv: bytesToBase64(iv),
+      data: bytesToBase64(new Uint8Array(cipher))
+    };
+  }
+
+  async function decryptRankingFile(envelope, passphrase) {
+    const iterations = Number(envelope.iterations);
+    if (
+      envelope.cipher !== "AES-256-CBC" || envelope.kdf !== "PBKDF2-SHA256"
+      || !Number.isInteger(iterations) || iterations < 1000 || iterations > 10000000
+    ) {
+      throw new Error("This encrypted ranking file uses settings this app does not support.");
+    }
+    try {
+      const key = await deriveRankingKey(passphrase, base64ToBytes(envelope.salt), iterations);
+      const plain = await crypto.subtle.decrypt(
+        { name: "AES-CBC", iv: base64ToBytes(envelope.iv) }, key, base64ToBytes(envelope.data)
+      );
+      return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plain));
+    } catch {
+      // A wrong key normally fails the padding check or yields garbage.
+      throw new Error("Wrong key, or the file is damaged.");
+    }
+  }
+
+  function rankingExportData() {
+    return {
+      format: RANKING_FILE_FORMAT,
+      version: 1,
+      exported_at: new Date().toISOString(),
+      players: (state.players || []).map(player => {
+        const row = { name: player.name };
+        RANKING_FILE_FIELDS.forEach(field => { row[field] = Number(player[field]) || 0; });
+        row.style = player.style || "";
+        return row;
+      })
+    };
+  }
+
+  function downloadJson(value, filename) {
+    const blob = new Blob(
+      [`${JSON.stringify(value, null, 2)}\n`],
+      { type: "application/json;charset=utf-8" }
+    );
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
+  // ---- Small popover under the data buttons (export key / import key) ----
+  let rankingIoPop = null;
+
+  function closeRankingIoPop() {
+    if (!rankingIoPop) return;
+    rankingIoPop.cleanup();
+    rankingIoPop.element.remove();
+    rankingIoPop = null;
+  }
+
+  function secretInputMarkup(name, placeholder) {
+    return `<input class="app-dialog-secret" name="${name}" type="text" placeholder="${placeholder}"
+      autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+      data-lpignore="true" data-1p-ignore="true" data-bwignore="true">`;
+  }
+
+  function openRankingIoPop(mode, body, onSubmit) {
+    closeRankingIoPop();
+    const host = $(".rk-actions");
+    if (!host) return;
+
+    const element = document.createElement("form");
+    element.className = "rk-pop";
+    element.dataset.mode = mode;
+    element.noValidate = true;
+    element.innerHTML = `
+      ${body}
+      <p class="rk-pop-error" role="alert" hidden></p>
+      <div class="rk-pop-actions">
+        <button type="button" data-pop="cancel">Cancel</button>
+        <button type="submit" class="primary">${mode === "export" ? "Export" : "Import"}</button>
+      </div>`;
+    host.appendChild(element);
+
+    const showError = message => {
+      const error = $(".rk-pop-error", element);
+      error.textContent = message;
+      error.hidden = !message;
+    };
+    const onPointerDown = event => {
+      if (!element.contains(event.target) && !event.target.closest?.("[data-action$='-ranking-data']")) {
+        closeRankingIoPop();
+      }
+    };
+    const onKey = event => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closeRankingIoPop();
+      }
+    };
+    element.addEventListener("submit", async event => {
+      event.preventDefault();
+      event.stopPropagation();
+      const submit = $("button[type='submit']", element);
+      submit.disabled = true;
+      showError("");
+      try {
+        await onSubmit(element);
+      } catch (error) {
+        showError(error.message);
+      } finally {
+        submit.disabled = false;
+      }
+    });
+    element.addEventListener("click", event => {
+      if (event.target.closest("[data-pop='cancel']")) closeRankingIoPop();
+    });
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKey, true);
+
+    rankingIoPop = {
+      mode,
+      element,
+      cleanup() {
+        document.removeEventListener("pointerdown", onPointerDown, true);
+        document.removeEventListener("keydown", onKey, true);
+      }
+    };
+    ($("input", element) || $("button[type='submit']", element)).focus();
+  }
+
+  function toggleRankingExportPop() {
+    // A re-render may have removed an open popover from the page.
+    if (rankingIoPop && !rankingIoPop.element.isConnected) closeRankingIoPop();
+    if (rankingIoPop?.mode === "export") {
+      closeRankingIoPop();
+      return;
+    }
+    requireWebCrypto();
+    openRankingIoPop("export", `
+      <div class="rk-pop-title">Export ranking</div>
+      ${secretInputMarkup("key", `Key (min ${RANKING_KEY_MIN_LENGTH} characters)`)}
+      ${secretInputMarkup("confirm", "Repeat key")}
+    `, async form => {
+      const key = form.elements.key.value;
+      if (key.length < RANKING_KEY_MIN_LENGTH) {
+        throw new Error(`At least ${RANKING_KEY_MIN_LENGTH} characters.`);
+      }
+      if (form.elements.confirm.value !== key) throw new Error("Keys do not match.");
+      const data = rankingExportData();
+      const now = new Date();
+      const pad = value => String(value).padStart(2, "0");
+      const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+      downloadJson(await encryptRankingText(JSON.stringify(data), key), `ranking-${day}.encrypted.json`);
+      closeRankingIoPop();
+      showNotice(`Ranking exported (${data.players.length} players).`);
+    });
+  }
+
+  // After a file is chosen: read it, then ask for the key in the popover.
+  async function importRankingFile(input) {
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+
+    try {
+      if (file.size > 1024 * 1024) throw new Error("Ranking file must be 1 MB or smaller.");
+      let parsed;
+      try {
+        parsed = JSON.parse(await file.text());
+      } catch {
+        throw new Error("The selected file is not valid JSON.");
+      }
+      const encrypted = parsed?.format === RANKING_ENCRYPTED_FORMAT && parsed.version === 1;
+      if (!encrypted && parsed?.format !== RANKING_FILE_FORMAT) {
+        throw new Error("This is not a ranking file exported from Current ranking.");
+      }
+      if (encrypted) requireWebCrypto();
+
+      openRankingIoPop("import", `
+        <div class="rk-pop-title">Import ranking</div>
+        <div class="rk-pop-file" title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</div>
+        ${encrypted ? secretInputMarkup("key", "Key") : ""}
+      `, async form => {
+        const data = encrypted ? await decryptRankingFile(parsed, form.elements.key.value) : parsed;
+        if (
+          !data || data.format !== RANKING_FILE_FORMAT || data.version !== 1
+          || !Array.isArray(data.players) || !data.players.length
+        ) {
+          throw new Error("This is not a ranking file exported from Current ranking.");
+        }
+        const result = await request("/admin/players/import-ranking", {
+          method: "POST",
+          body: { players: data.players }
+        });
+        closeRankingIoPop();
+        showNotice(`${result?.message || "Ranking imported."} Use ↶ to undo.`);
+        await refreshState();
+      });
+    } catch (error) {
+      showNotice(error.message, "error");
+    }
+  }
+
   async function saveRankingExport() {
     const { dateValue, filename } = getExportSettings();
 
@@ -575,63 +840,268 @@
     );
   }
 
-  function exportPanel() {
-    const today = getLocalDateString();
-    const defaultName = defaultExportFilename(today);
+  /* ---- Edit several players at once: tick players, then apply the same change ---- */
+  const RANKING_EDIT_FIELDS = ["tier", "stars", "win_streak", "lose_streak", "play_streak", "off_streak"];
+  const RANKING_STREAK_FIELDS = [
+    ["win_streak", "🔥", "Win streak"],
+    ["lose_streak", "🥀", "Lose streak"],
+    ["play_streak", "⚽", "Play streak"],
+    ["off_streak", "💤", "Off streak"]
+  ];
+  let rankingBulkEdit = false;
+  let rankingBulkDraft = new Map();   // name -> { field: value } for edited players
+  let rankingBulkSelected = new Set(); // ticked player names
+  let rankingBulkFormValues = {};      // what is typed in the panel, kept across re-renders
 
+  function rankingBulkValue(player, field) {
+    const draft = rankingBulkDraft.get(player.name);
+    return draft && field in draft ? draft[field] : Number(player[field] ?? 0);
+  }
+
+  function rankingBulkChangedNames() {
+    const byName = new Map((state.players || []).map(p => [p.name, p]));
+    return [...rankingBulkDraft.keys()].filter(name => {
+      const player = byName.get(name);
+      return player && RANKING_EDIT_FIELDS.some(field => rankingBulkValue(player, field) !== Number(player[field] ?? 0));
+    });
+  }
+
+  // A cell showing old → new when the pending change differs.
+  function rankingBulkCell(player, field, format = value => value) {
+    const before = Number(player[field] ?? 0);
+    const after = rankingBulkValue(player, field);
+    return after === before
+      ? `<span class="rk-val">${format(before)}</span>`
+      : `<span class="rk-val is-changed"><s>${format(before)}</s> → <b>${format(after)}</b></span>`;
+  }
+
+  function rankingBulkRow(p, i) {
+    const changed = rankingBulkChangedNames().includes(p.name);
+    const ticked = rankingBulkSelected.has(p.name);
     return `
-      <section class="panel">
-        <div class="toolbar">
-          <h2 title="Exports as .txt; rename to .md to render.">Export Player Ranking</h2>
-        </div>
-
-        <div class="export-settings">
-          <div class="field">
-            <label for="export-date">Ranking date</label>
-            <input id="export-date" type="date" value="${today}" required>
-          </div>
-
-          <div class="field">
-            <label for="export-filename">File name</label>
-            <div class="export-filename-control">
-              <input id="export-filename" value="${escapeHtml(defaultName)}"
-                placeholder="Power ranking.txt">
-              <button id="export-ranking-button" type="button"
-                title="Download the ranking as a .txt file."
-                aria-label="Download ranking as a text file">
-                <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"
-                  style="display:block;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round">
-                  <path d="M8 1.75v8.5m0 0 3-3m-3 3-3-3M2.5 12v2.25h11V12"></path>
-                </svg>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div class="toolbar" style="margin-top:18px;margin-bottom:8px">
-          <h3 style="margin:0">Preview</h3>
-          <button type="button" data-action="copy-ranking-preview"
-            title="Copy the Markdown table to your clipboard">
-            Copy
-          </button>
-        </div>
-        <div id="export-preview" class="export-preview"></div>
-      </section>
+      <tr class="rk-edit-row ${changed ? "is-changed" : ""} ${ticked ? "is-selected" : ""}" data-bulk-row="${escapeHtml(p.name)}">
+        <td class="rk-check"><input type="checkbox" data-bulk-select data-name="${escapeHtml(p.name)}"
+          ${ticked ? "checked" : ""} aria-label="Select ${escapeHtml(p.name)}"></td>
+        <td><span class="rank-no rank-no-${i < 3 ? i + 1 : 0}">${i + 1}</span></td>
+        <td><strong>${escapeHtml(p.name)}</strong></td>
+        <td>${rankingBulkCell(p, "tier", value => `Tier ${value}`)}</td>
+        <td>${rankingBulkCell(p, "stars", value => `${value}★`)}</td>
+        ${RANKING_STREAK_FIELDS.map(([field, icon]) => `<td>${rankingBulkCell(p, field, value => `${icon} ${value}`)}</td>`).join("")}
+        <td>
+          <button type="button" class="rk-revert" data-action="ranking-bulk-revert" data-name="${escapeHtml(p.name)}"
+            ${changed ? "" : "hidden"} title="Undo this player's changes">↺ Undo</button>
+        </td>
+      </tr>
     `;
+  }
+
+  function rankingBulkPanel() {
+    const players = state.players || [];
+    const typed = name => escapeHtml(rankingBulkFormValues[name] ?? "");
+    const picked = (name, value) => (rankingBulkFormValues[name] ?? "") === value ? "selected" : "";
+    const selected = players.filter(p => rankingBulkSelected.has(p.name)).length;
+    const changed = rankingBulkChangedNames().length;
+    return `
+      <div class="rk-bulk-bar" role="region" aria-label="Edit multiple players">
+        <div class="rk-bulk-top">
+          <strong class="rk-bulk-selected">${selected} selected</strong>
+          <button type="button" class="rk-link" data-action="ranking-bulk-select" data-select="all">Select all</button>
+          <button type="button" class="rk-link" data-action="ranking-bulk-select" data-select="none" ${selected ? "" : "disabled"}>Clear</button>
+          ${[1, 2, 3, 4, 5].map(t => `
+            <button type="button" class="rk-link" data-action="ranking-bulk-select" data-select="tier-${t}" title="Tick every Tier ${t} player">+ T${t}</button>
+          `).join("")}
+        </div>
+        <form class="rk-bulk-form" id="rk-bulk-form">
+          <label>Tier
+            <select name="tier"><option value="">Keep</option>${[1, 2, 3, 4, 5].map(t => `<option value="${t}" ${picked("tier", String(t))}>Tier ${t}</option>`).join("")}</select>
+          </label>
+          <label>Stars
+            <span class="rk-bulk-pair">
+              <select name="stars_op" aria-label="How to change stars">
+                <option value="set">Set to</option>
+                <option value="add" ${picked("stars_op", "add")}>+ Add</option>
+                <option value="sub" ${picked("stars_op", "sub")}>− Remove</option>
+              </select>
+              <input name="stars" type="number" min="0" max="10" step="1" placeholder="Keep" value="${typed("stars")}">
+            </span>
+          </label>
+          ${RANKING_STREAK_FIELDS.map(([field, icon, label]) => `
+            <label>${icon} ${label}
+              <input name="${field}" type="number" min="0" step="1" placeholder="Keep" value="${typed(field)}">
+            </label>
+          `).join("")}
+          <button type="submit" class="primary" ${selected ? "" : "disabled"}>Apply to ${selected} selected</button>
+        </form>
+        <div class="rk-bulk-foot">
+          <span class="rk-bulk-hint">Empty fields are kept. Changes are only a preview in the table until you save. Stars of 4 or more move the player up a tier.</span>
+          <span class="rk-bulk-count">${changed ? `${changed} player(s) changed` : "No changes yet"}</span>
+          <button type="button" data-action="ranking-bulk-toggle">Cancel</button>
+          <button type="button" class="primary" data-action="ranking-bulk-save" ${changed ? "" : "disabled"}>💾 Save all</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function setRankingBulkSelection(target, checked) {
+    const players = state.players || [];
+    if (target === "all") players.forEach(p => rankingBulkSelected.add(p.name));
+    else if (target === "none") rankingBulkSelected.clear();
+    else if (String(target).startsWith("tier-")) {
+      const tier = Number(String(target).slice(5));
+      players.filter(p => Number(p.tier) === tier).forEach(p => rankingBulkSelected.add(p.name));
+    } else if (checked) rankingBulkSelected.add(target);
+    else rankingBulkSelected.delete(target);
+  }
+
+  // Apply the panel's values to every ticked player (pending until Save all).
+  function applyRankingBulkForm(form) {
+    const players = (state.players || []).filter(p => rankingBulkSelected.has(p.name));
+    if (!players.length) throw new Error("Tick at least one player first.");
+    const read = name => {
+      const raw = form.elements[name]?.value.trim() ?? "";
+      if (raw === "") return null;
+      const value = Number(raw);
+      if (!Number.isInteger(value) || value < 0) throw new Error("Values must be whole numbers of 0 or more.");
+      return value;
+    };
+    const tier = read("tier");
+    const stars = read("stars");
+    const starsOp = form.elements.stars_op.value;
+    const streaks = Object.fromEntries(RANKING_STREAK_FIELDS.map(([field]) => [field, read(field)]));
+    if (stars !== null && starsOp === "set" && stars > 10) throw new Error("Stars must be from 0 to 10.");
+    if (streaks.win_streak > 0 && streaks.lose_streak > 0) {
+      throw new Error("A player cannot be on a win streak and a lose streak at the same time.");
+    }
+    if (tier === null && stars === null && Object.values(streaks).every(value => value === null)) {
+      throw new Error("Fill in at least one field to change.");
+    }
+
+    players.forEach(player => {
+      const draft = rankingBulkDraft.get(player.name) || {};
+      if (tier !== null) draft.tier = tier;
+      if (stars !== null) {
+        const current = rankingBulkValue(player, "stars");
+        const next = starsOp === "add" ? current + stars : starsOp === "sub" ? current - stars : stars;
+        draft.stars = Math.max(0, Math.min(10, next));
+      }
+      Object.entries(streaks).forEach(([field, value]) => { if (value !== null) draft[field] = value; });
+      // Win and lose streaks are exclusive: the one just set wins.
+      if (streaks.win_streak > 0) draft.lose_streak = 0;
+      if (streaks.lose_streak > 0) draft.win_streak = 0;
+      rankingBulkDraft.set(player.name, draft);
+    });
+    rankingBulkFormValues = {};
+  }
+
+  function setRankingBulkEdit(on) {
+    rankingBulkEdit = Boolean(on);
+    rankingBulkDraft = new Map();
+    rankingBulkSelected = new Set();
+    rankingBulkFormValues = {};
+  }
+
+  function revertRankingBulkPlayer(name) {
+    rankingBulkDraft.delete(name);
+  }
+
+  async function saveRankingBulkEdit() {
+    const byName = new Map((state.players || []).map(p => [p.name, p]));
+    const names = rankingBulkChangedNames();
+    if (!names.length) return;
+    const edits = names.map(name => {
+      const player = byName.get(name);
+      const edit = { name };
+      RANKING_EDIT_FIELDS.forEach(field => {
+        const value = rankingBulkValue(player, field);
+        if (!Number.isInteger(value)) throw new Error(`${name}: ${field.replace("_", " ")} must be a whole number.`);
+        if (value < 0) throw new Error(`${name}: ${field.replace("_", " ")} cannot be negative.`);
+        edit[field] = value;
+      });
+      if (edit.tier < 1 || edit.tier > 5) throw new Error(`${name}: tier must be from 1 to 5.`);
+      if (edit.stars > 10) throw new Error(`${name}: stars must be from 0 to 10.`);
+      if (edit.win_streak > 0 && edit.lose_streak > 0) {
+        throw new Error(`${name}: a player on a win streak cannot have a lose streak.`);
+      }
+      return edit;
+    });
+    await request("/admin/players/edit-bulk", { method: "POST", body: { players: edits } });
+    setRankingBulkEdit(false);
+    showNotice(`${edits.length} player(s) updated.`);
+    await refreshState();
+  }
+
+  // Special looks an Admin can give a player (display only).
+  const PLAYER_STYLES = {
+    diamond: { icon: "💎", label: "Diamond", note: "Icy, sparkling — above gold" },
+    mythic: { icon: "🦄", label: "Mythic", note: "Shifting holographic rainbow — the very top" },
+    rusty: { icon: "🔩", label: "Rusty", note: "Dull, rusted look" },
+    cursed: { icon: "💀", label: "Cursed", note: "Dark and glitchy" }
+  };
+
+  function playerStyleOf(player) {
+    const style = player?.style || "";
+    return PLAYER_STYLES[style] ? style : "";
+  }
+
+  // ` data-pstyle="…"` for an element showing this player, or "".
+  function playerStyleAttr(player) {
+    const style = playerStyleOf(player);
+    return style ? ` data-pstyle="${style}"` : "";
+  }
+
+  function playerStyleBadge(player) {
+    const style = playerStyleOf(player);
+    return style && PLAYER_STYLES[style].icon
+      ? `<span class="pstyle-badge" title="${PLAYER_STYLES[style].label}" aria-label="${PLAYER_STYLES[style].label}">${PLAYER_STYLES[style].icon}</span>`
+      : "";
   }
 
   function rankingContent() {
     const players = state.players || [];
+    const bulk = rankingBulkEdit && roleIs("Admin");
     const tierCounts = [1, 2, 3, 4, 5].map(
       tier => players.filter(p => Number(p.tier) === tier).length
     );
 
     return `
-      ${exportPanel()}
-
       <section class="panel">
         <div class="toolbar">
           <h2 title="Tier 1 is highest; stars sort players within each tier.">Current ranking</h2>
+          <div class="row-actions rk-actions">
+            ${roleIs("Admin") ? `
+              <div class="rk-seg" role="group" aria-label="Edit players">
+                ${!bulk ? (() => {
+                  const last = state.last_player_edit;
+                  const who = last ? (last.names.length > 3
+                    ? `${last.names.slice(0, 3).join(", ")} +${last.names.length - 3}`
+                    : last.names.join(", ")) : "";
+                  const title = !last ? "No player edit to undo"
+                    : last.undoable ? `Undo last edit (${who})` : last.reason;
+                  return `
+                    <button type="button" class="rk-seg-icon" data-action="ranking-undo-edit"
+                      ${last?.undoable ? "" : "disabled"}
+                      title="${escapeHtml(title)}" aria-label="Undo last edit">↶</button>
+                  `;
+                })() : ""}
+                <button type="button" class="${bulk ? "primary" : ""}" data-action="ranking-bulk-toggle"
+                  title="Tick players, then change their tier, stars and streaks together">${bulk ? "✕ Close editing" : "✎ Edit multiple"}</button>
+              </div>
+            ` : ""}
+            <div class="rk-seg" role="group" aria-label="Ranking data">
+              ${roleIs("Admin") ? `
+                <button type="button" class="rk-seg-icon" data-action="export-ranking-data"
+                  title="Export ranking: tier, stars, streaks and looks, encrypted with your key (AES-256-CBC)"
+                  aria-label="Export ranking">⬇</button>
+                <button type="button" class="rk-seg-icon" data-action="import-ranking-data"
+                  title="Import a ranking file exported here" aria-label="Import ranking">⬆</button>
+                <input id="ranking-import-file" type="file" accept=".json,application/json"
+                  hidden aria-label="Choose a ranking JSON file">
+              ` : ""}
+              <button type="button" class="rk-seg-icon" data-action="copy-ranking-preview"
+                title="Copy the ranking as a Markdown table (dated today)"
+                aria-label="Copy Markdown">📋</button>
+            </div>
+          </div>
         </div>
 
         <div class="rank-cards">
@@ -647,23 +1117,28 @@
           `).join("")}
         </div>
 
-        <div class="table-wrap">
+        ${bulk ? rankingBulkPanel() : ""}
+
+        <div class="table-wrap ${bulk ? "rk-bulk" : ""}">
           <table>
             <thead>
               <tr>
+                ${bulk ? `<th class="rk-check"><input type="checkbox" id="rk-bulk-all" aria-label="Select all players"
+                  ${players.length && players.every(p => rankingBulkSelected.has(p.name)) ? "checked" : ""}></th>` : ""}
                 <th>#</th><th>Player</th><th>Tier</th><th>Stars</th>
-                <th>Win streak</th><th>Play streak</th><th>Off streak</th>
+                <th>Win streak</th><th>Lose streak</th><th>Play streak</th><th>Off streak</th>
                 ${roleIs("Admin") ? "<th>Admin actions</th>" : ""}
               </tr>
             </thead>
             <tbody>
-              ${players.length ? players.map((p, i) => `
+              ${bulk && players.length ? players.map(rankingBulkRow).join("") : players.length ? players.map((p, i) => `
                 <tr class="${Number(p.tier) === 1 ? "tier-1-row" : ""}">
                   <td><span class="rank-no rank-no-${i < 3 ? i + 1 : 0}">${i + 1}</span></td>
-                  <td><strong>${Number(p.tier) === 1 ? '<span class="tier-1-crown" aria-hidden="true">👑</span>' : ""}${escapeHtml(p.name)}</strong></td>
+                  <td><strong class="pstyle-name"${playerStyleAttr(p)}>${Number(p.tier) === 1 ? '<span class="tier-1-crown" aria-hidden="true">👑</span>' : ""}${escapeHtml(p.name)}</strong>${playerStyleBadge(p)}</td>
                   <td><span class="tier ${Number(p.tier) === 1 ? "tier-1" : ""}">${Number(p.tier) === 1 ? "★ " : ""}Tier ${p.tier}</span></td>
                   <td><span class="stars-cell">${starsText(p.stars)}<span class="stars-count">${p.stars}</span></span></td>
                   <td><span class="streak-pill win ${(p.win_streak ?? 0) > 0 ? "on" : ""}">🔥 ${p.win_streak ?? 0}</span></td>
+                  <td><span class="streak-pill lose ${(p.lose_streak ?? 0) > 0 ? "on" : ""}">🥀 ${p.lose_streak ?? 0}</span></td>
                   <td><span class="streak-pill play ${(p.play_streak ?? 0) > 0 ? "on" : ""}">⚽ ${p.play_streak ?? 0}</span></td>
                   <td><span class="streak-pill off ${(p.off_streak ?? 0) > 0 ? "on" : ""}">💤 ${p.off_streak ?? 0}</span></td>
                   ${roleIs("Admin") ? `
@@ -675,7 +1150,7 @@
                   ` : ""}
                 </tr>
               `).join("") : `
-                <tr><td colspan="${roleIs("Admin") ? 8 : 7}" class="empty">No players found.</td></tr>
+                <tr><td colspan="${roleIs("Admin") ? 9 : 8}" class="empty">No players found.</td></tr>
               `}
             </tbody>
           </table>

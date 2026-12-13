@@ -466,6 +466,63 @@
     #edit-player-backdrop .edit-modal { max-width: 560px; padding: 18px 20px; }
     #edit-player-backdrop .edit-modal h2 { margin: 0 0 10px; font-size: 18px; }
     #edit-player-backdrop .player-name-line { display: none; }
+
+    /* Edit player: own icon (emoji) shown next to the name. */
+    .picon-field { margin-top: 12px; }
+    .picon-label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 700; }
+    .picon-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .picon-preview {
+      display: grid; place-items: center; width: 40px; height: 40px;
+      border: 1px solid var(--line); border-radius: 10px; background: var(--field);
+      font-size: 24px; line-height: 1;
+    }
+    .picon-preview.is-empty { color: var(--muted); font-size: 16px; }
+    :root #edit-player-backdrop .picon-row button { min-height: 0; padding: 7px 12px; font-size: 13px; }
+    .picon-hint { margin: 6px 0 0; }
+
+    /* Emoji picker: groups as tabs, a scrolling grid, and search. */
+    .emoji-picker-backdrop {
+      position: fixed; inset: 0; z-index: 120;
+      display: grid; place-items: center; padding: 16px;
+      background: color-mix(in srgb, var(--scrim) 60%, transparent);
+    }
+    .emoji-picker {
+      display: grid; grid-template-rows: auto auto minmax(0, 1fr);
+      width: min(440px, 100%); height: min(520px, 86vh);
+      border: 1px solid var(--line); border-radius: 16px;
+      background: var(--panel); box-shadow: 0 24px 70px #0008;
+      overflow: hidden;
+    }
+    .emoji-picker-head { display: flex; gap: 8px; padding: 12px 12px 8px; }
+    :root .emoji-picker-head input.emoji-picker-search { flex: 1; min-width: 0; height: 36px; padding: 6px 10px; font-size: 13px; }
+    :root .emoji-picker-head button.emoji-picker-close { flex: none; width: 36px; height: 36px; min-height: 0; padding: 0; }
+    .emoji-picker-tabs { display: flex; gap: 2px; padding: 0 8px 6px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+    :root .emoji-picker-tabs button {
+      flex: 1 0 auto; min-height: 0; height: 34px; padding: 0 6px;
+      border: 0; border-radius: 8px; background: transparent; box-shadow: none;
+      font-size: 18px; opacity: .55; transform: none;
+    }
+    :root .emoji-picker-tabs button:hover { background: var(--hover); opacity: 1; }
+    :root .emoji-picker-tabs button.active { background: color-mix(in srgb, var(--accent) 16%, transparent); opacity: 1; }
+    .emoji-picker-body { position: relative; overflow-y: auto; padding: 4px 10px 12px; overscroll-behavior: contain; }
+    .emoji-picker-group[hidden], .emoji-picker-results[hidden] { display: none; }
+    .emoji-picker-group h3 {
+      position: sticky; top: -4px; z-index: 1; margin: 0; padding: 8px 2px 6px;
+      background: var(--panel); color: var(--muted); font-size: 12px; font-weight: 700;
+    }
+    .emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); gap: 2px; }
+    :root .emoji-grid button.emoji-option {
+      height: 38px; min-height: 0; padding: 0;
+      border: 0; border-radius: 8px; background: transparent; box-shadow: none;
+      font-size: 24px; line-height: 1; transform: none;
+      font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
+    }
+    :root .emoji-grid button.emoji-option:hover { background: var(--hover); transform: scale(1.12); }
+    :root .emoji-grid button.emoji-option.is-current { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+    .emoji-picker-empty { margin: 16px 0; text-align: center; }
+    @media (prefers-reduced-motion: reduce) {
+      :root .emoji-grid button.emoji-option:hover { transform: none; }
+    }
     #edit-player-backdrop label { margin-bottom: 3px; font-size: 12px; }
     #edit-player-backdrop .field p.small { margin: 3px 0 0; font-size: 11px; }
     :root #edit-player-backdrop .edit-modal input:not([type="checkbox"]):not([type="radio"]),
@@ -4147,13 +4204,14 @@
       --ps-glow: 0 0 0 1px #e3cdff, 0 0 10px #b48cff77;
     }
     [data-pstyle="rusty"] {
+      /* Straw nest: cream eggshell with a few speckles, straw-gold edge. */
       --ps-bg:
-        radial-gradient(circle at 20% 30%, #8a4b2244 0 1.5px, transparent 2px),
-        radial-gradient(circle at 70% 65%, #7a3f1a40 0 1.5px, transparent 2px),
-        radial-gradient(circle at 45% 80%, #9a5a2a33 0 1px, transparent 1.5px),
-        linear-gradient(135deg, #e9d3c0, #d7b495 55%, #c99f7c);
-      --ps-border: #a8693d;
-      --ps-text: #5e3519;
+        radial-gradient(circle at 18% 32%, #c9a46a40 0 1.5px, transparent 2px),
+        radial-gradient(circle at 72% 62%, #b8935a38 0 1.5px, transparent 2px),
+        radial-gradient(circle at 46% 82%, #c9a46a30 0 1px, transparent 1.5px),
+        linear-gradient(135deg, #fffcf2, #fff8e7 55%, #f7ecd0);
+      --ps-border: #d4a017;
+      --ps-text: #6b4a1f;
       --ps-glow: none;
     }
     [data-pstyle="cursed"] {
@@ -4178,7 +4236,7 @@
     :root:root [data-pstyle] .rm-chip-name,
     :root:root [data-pstyle] .rm-row-name,
     :root:root [data-pstyle] .rt-member-tier { color: var(--ps-text); }
-    /* Mythic: the holographic colours keep drifting. */
+    /* GOAT (key "mythic"): the holographic colours keep drifting. */
     :root:root .rt-tier[data-tier] .rt-chip[data-pstyle="mythic"]:has(input:checked),
     :root:root .rt-member[data-pstyle="mythic"],
     :root:root .rm-chip[data-pstyle="mythic"],
@@ -4232,12 +4290,6 @@
       93% { text-shadow: -1px 0 #ff3b6b99, 1px 0 #3bd5ff99; }
       96% { text-shadow: none; }
     }
-    /* Rusty: a little dull. */
-    :root:root .rt-member[data-pstyle="rusty"],
-    :root:root .rt-tier[data-tier] .rt-chip[data-pstyle="rusty"]:has(input:checked),
-    :root:root .rm-chip[data-pstyle="rusty"],
-    :root:root .rm-row[data-pstyle="rusty"] { filter: saturate(.85); }
-
     /* Ranking table: the name itself carries the look. */
     .pstyle-name[data-pstyle="diamond"] {
       background: linear-gradient(90deg, #1a6f96, #5cc6ef, #1a6f96);
@@ -4249,7 +4301,7 @@
       -webkit-background-clip: text; background-clip: text; color: transparent;
       animation: pstyle-holo 6s linear infinite;
     }
-    .pstyle-name[data-pstyle="rusty"] { color: #8a5230; }
+    .pstyle-name[data-pstyle="rusty"] { color: #8a6420; }
     .pstyle-name[data-pstyle="cursed"] { color: #5b4373; }
     .pstyle-name[data-pstyle] .tier-1-crown { -webkit-text-fill-color: initial; }
     .pstyle-badge { margin-left: 4px; font-size: 11px; }

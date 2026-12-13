@@ -87,6 +87,10 @@
     } else if (event.target.matches(".random-tier-all")) {
       setRandomTierSelection(event.target.dataset.tier, event.target.checked);
 
+    } else if (event.target.matches("#edit-player-form input[name='style']")) {
+      // The icon preview falls back to the chosen look's icon.
+      updatePlayerIconField(event.target.form);
+
     } else if (event.target.matches("#streak-rules-form input[name$='_enabled']")) {
       // Fade the card of a streak that no longer changes stars.
       event.target.closest(".sr-card")?.classList.toggle("is-off", !event.target.checked);

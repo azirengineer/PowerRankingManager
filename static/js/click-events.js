@@ -549,6 +549,26 @@
           "beforeend",
           editPlayerModal(player)
         );
+        updatePlayerIconField($("#edit-player-form"));
+
+      } else if (action === "open-icon-picker") {
+        const form = button.closest("form");
+        if (!form) return;
+        openEmojiPicker({
+          current: form.elements.icon.value,
+          onPick: emoji => {
+            form.elements.icon.value = emoji;
+            updatePlayerIconField(form);
+            $("[data-action='open-icon-picker']", form)?.focus();
+          }
+        });
+
+      } else if (action === "clear-player-icon") {
+        const form = button.closest("form");
+        if (!form) return;
+        form.elements.icon.value = "";
+        updatePlayerIconField(form);
+        $("[data-action='open-icon-picker']", form)?.focus();
 
       } else if (action === "adjust-streak") {
         const field = button.dataset.field;

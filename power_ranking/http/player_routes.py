@@ -11,6 +11,21 @@ PLAYER_EDIT_FIELDS = (
 PLAYER_STREAK_FIELDS = PLAYER_EDIT_FIELDS[2:]
 # Special looks an Admin can give a player ("" = normal).
 PLAYER_STYLES = ("", "diamond", "mythic", "rusty", "cursed")
+# A player icon is one emoji (possibly a ZWJ/flag/keycap sequence).
+MAX_PLAYER_ICON_LENGTH = 16
+
+
+def valid_player_icon(icon):
+    """True for "" (no icon) or a short emoji-like string without markup."""
+    if not isinstance(icon, str):
+        return False
+    if icon == "":
+        return True
+    return (
+        len(icon) <= MAX_PLAYER_ICON_LENGTH
+        and not any(char.isspace() or char in "<>&\"'`" or ord(char) < 0x20 for char in icon)
+        and any(ord(char) > 0x7F for char in icon)
+    )
 
 
 def player_edit_state(player, body):
@@ -530,6 +545,8 @@ class PlayerRoutes:
             data["players"] = renamed(data["players"])
             if old_name in data.get("player_styles", {}):
                 data["player_styles"][new_name] = data["player_styles"].pop(old_name)
+            if old_name in data.get("player_icons", {}):
+                data["player_icons"][new_name] = data["player_icons"].pop(old_name)
             data["initial_players"] = renamed(data["initial_players"])
             for record in data["match_records"]:
                 for result in record.get("results", []):
@@ -609,12 +626,19 @@ class PlayerRoutes:
                         HTTPStatus.BAD_REQUEST, f"{name}: unknown look \"{style}\"."
                     )
                     return
-                planned.append((name, current is None, new_state, style))
+                icon = item.get("icon")
+                if icon is not None and not valid_player_icon(icon):
+                    self.send_error_json(
+                        HTTPStatus.BAD_REQUEST, f"{name}: invalid icon."
+                    )
+                    return
+                planned.append((name, current is None, new_state, style, icon))
 
             batch = next_player_edit_batch()
             styles = data.setdefault("player_styles", {})
+            icons = data.setdefault("player_icons", {})
             added = 0
-            for name, is_new, new_state, style in planned:
+            for name, is_new, new_state, style, icon in planned:
                 if is_new:
                     data["initial_players"][name] = {
                         "tier": new_state["tier"],
@@ -636,6 +660,11 @@ class PlayerRoutes:
                         styles[name] = style
                     else:
                         styles.pop(name, None)
+                if icon is not None:
+                    if icon:
+                        icons[name] = icon
+                    else:
+                        icons.pop(name, None)
             save_data()
 
         updated = len(planned) - added
@@ -679,3 +708,30 @@ class PlayerRoutes:
 
         self.send_json(HTTPStatus.OK, {"message": "Player style saved.", "name": name, "style": style})
 
+    def handle_player_icon(self, body):
+        """Set a player's own emoji icon ("" goes back to the look's icon)."""
+        admin = self.require_roles("Admin")
+
+        if admin is None:
+            return
+
+        name = body.get("name") if isinstance(body, dict) else None
+        icon = body.get("icon", "") if isinstance(body, dict) else None
+        if icon is None:
+            icon = ""
+        if not isinstance(name, str) or not valid_player_icon(icon):
+            self.send_error_json(HTTPStatus.BAD_REQUEST, "Unknown player or invalid icon.")
+            return
+
+        with DATA_LOCK:
+            if name not in data["players"]:
+                self.send_error_json(HTTPStatus.NOT_FOUND, "Player not found.")
+                return
+            icons = data.setdefault("player_icons", {})
+            if icon:
+                icons[name] = icon
+            else:
+                icons.pop(name, None)
+            save_data()
+
+        self.send_json(HTTPStatus.OK, {"message": "Player icon saved.", "name": name, "icon": icon})

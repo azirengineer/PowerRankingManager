@@ -254,6 +254,129 @@
     return true;
   }
 
+  // Show what the Edit Player icon field will save: the chosen icon, or the
+  // icon of the look picked above it, or nothing.
+  function updatePlayerIconField(form) {
+    if (!form) return;
+    const own = form.elements.icon.value;
+    const look = PLAYER_STYLES[form.elements.style?.value || ""];
+    const shown = own || look?.icon || "";
+    $(".picon-preview", form).textContent = shown || "—";
+    $(".picon-preview", form).classList.toggle("is-empty", !shown);
+    $("[data-action='clear-player-icon']", form).hidden = !own;
+    $(".picon-hint", form).textContent = own
+      ? "Own icon, shown next to the name instead of the look's icon."
+      : look?.icon
+        ? `Using the ${look.label} look's icon. Choose one to give this player their own.`
+        : "No icon. Choose one to show it next to the name.";
+  }
+
+  // ---- Emoji picker: every emoji (EMOJI_GROUPS), by group, with search ----
+  function closeEmojiPicker() {
+    const picker = $("#emoji-picker-backdrop");
+    if (!picker) return;
+    picker.cleanup?.();
+    picker.remove();
+  }
+
+  function emojiButtons(items, current) {
+    return items.map(([emoji, name]) => `
+      <button type="button" class="emoji-option ${emoji === current ? "is-current" : ""}"
+        data-emoji="${escapeHtml(emoji)}" title="${escapeHtml(name)}" aria-label="${escapeHtml(name)}">${emoji}</button>
+    `).join("");
+  }
+
+  function openEmojiPicker({ current = "", onPick }) {
+    closeEmojiPicker();
+    const groups = typeof EMOJI_GROUPS !== "undefined" ? EMOJI_GROUPS : [];
+    document.body.insertAdjacentHTML("beforeend", `
+      <div class="emoji-picker-backdrop" id="emoji-picker-backdrop">
+        <section class="emoji-picker" role="dialog" aria-modal="true" aria-label="Choose an icon">
+          <header class="emoji-picker-head">
+            <input type="search" class="emoji-picker-search" placeholder="Search emoji (English), e.g. chick"
+              autocomplete="off" aria-label="Search emoji">
+            <button type="button" class="emoji-picker-close" data-emoji-close aria-label="Close">✕</button>
+          </header>
+          <nav class="emoji-picker-tabs" aria-label="Emoji groups">
+            ${groups.map(([label, icon], index) => `
+              <button type="button" data-emoji-group="${index}" title="${escapeHtml(label)}"
+                aria-label="${escapeHtml(label)}" class="${index === 0 ? "active" : ""}">${icon}</button>
+            `).join("")}
+          </nav>
+          <div class="emoji-picker-body">
+            ${groups.map(([label, , items], index) => `
+              <section class="emoji-picker-group" data-emoji-section="${index}">
+                <h3>${escapeHtml(label)}</h3>
+                <div class="emoji-grid">${emojiButtons(items, current)}</div>
+              </section>
+            `).join("")}
+            <div class="emoji-picker-results" hidden>
+              <div class="emoji-grid"></div>
+              <p class="muted small emoji-picker-empty" hidden>No emoji found.</p>
+            </div>
+          </div>
+        </section>
+      </div>
+    `);
+    const backdrop = $("#emoji-picker-backdrop");
+    const body = $(".emoji-picker-body", backdrop);
+    const search = $(".emoji-picker-search", backdrop);
+    const results = $(".emoji-picker-results", backdrop);
+    const sections = $$(".emoji-picker-group", backdrop);
+    const tabs = $$("[data-emoji-group]", backdrop);
+    // name -> lower-case words, for search
+    const all = groups.flatMap(([label, , items]) => items.map(([emoji, name]) => [emoji, name, `${name} ${label}`.toLowerCase()]));
+
+    backdrop.addEventListener("click", event => {
+      const option = event.target.closest("[data-emoji]");
+      if (option) {
+        onPick(option.dataset.emoji);
+        closeEmojiPicker();
+        return;
+      }
+      const tab = event.target.closest("[data-emoji-group]");
+      if (tab) {
+        search.value = "";
+        search.dispatchEvent(new Event("input"));
+        const section = sections[Number(tab.dataset.emojiGroup)];
+        // .emoji-picker-body is position: relative, so offsetTop is inside it.
+        body.scrollTop = section.offsetTop;
+        tabs.forEach(item => item.classList.toggle("active", item === tab));
+        return;
+      }
+      if (event.target === backdrop || event.target.closest("[data-emoji-close]")) closeEmojiPicker();
+    });
+    search.addEventListener("input", () => {
+      const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const searching = words.length > 0;
+      sections.forEach(section => { section.hidden = searching; });
+      results.hidden = !searching;
+      if (!searching) return;
+      const found = all.filter(([, , text]) => words.every(word => text.includes(word)));
+      $(".emoji-grid", results).innerHTML = emojiButtons(found, current);
+      $(".emoji-picker-empty", results).hidden = found.length > 0;
+      body.scrollTop = 0;
+    });
+    // Keep the group tab in step with scrolling.
+    body.addEventListener("scroll", () => {
+      if (!results.hidden) return;
+      const top = body.scrollTop + 8;
+      let index = 0;
+      sections.forEach((section, i) => { if (section.offsetTop <= top) index = i; });
+      tabs.forEach((tab, i) => tab.classList.toggle("active", i === index));
+    }, { passive: true });
+    // Escape closes only the picker, not the Edit Player dialog under it.
+    const onKey = event => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeEmojiPicker();
+    };
+    document.addEventListener("keydown", onKey, true);
+    backdrop.cleanup = () => document.removeEventListener("keydown", onKey, true);
+    search.focus();
+  }
+
   // Render the Edit Player modal with direct streak controls.
   function editPlayerModal(player) {
     const streaks = [
@@ -294,6 +417,17 @@
                 </label>
               `).join("")}
             </fieldset>
+
+            <div class="field picon-field">
+              <span class="picon-label">Icon</span>
+              <div class="picon-row">
+                <span class="picon-preview" aria-live="polite"></span>
+                <input type="hidden" name="icon" value="${escapeHtml(player.icon || "")}">
+                <button type="button" data-action="open-icon-picker">Choose icon…</button>
+                <button type="button" data-action="clear-player-icon">Use look icon</button>
+              </div>
+              <p class="muted small picon-hint"></p>
+            </div>
 
             <div class="form-grid">
               <div class="field">

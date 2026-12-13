@@ -589,6 +589,7 @@ def player_rows():
             "play_streak": player["play_streak"],
             "off_streak": player["off_streak"],
             "style": data.get("player_styles", {}).get(name, ""),
+            "icon": data.get("player_icons", {}).get(name, ""),
         }
         for name, player in data["players"].items()
     ]

@@ -624,6 +624,7 @@
         const row = { name: player.name };
         RANKING_FILE_FIELDS.forEach(field => { row[field] = Number(player[field]) || 0; });
         row.style = player.style || "";
+        row.icon = player.icon || "";
         return row;
       })
     };
@@ -1062,8 +1063,10 @@
   // Special looks an Admin can give a player (display only).
   const PLAYER_STYLES = {
     diamond: { icon: "💎", label: "Diamond", note: "Icy, sparkling — above gold" },
-    mythic: { icon: "🦄", label: "Mythic", note: "Shifting holographic rainbow — the very top" },
-    rusty: { icon: "🔩", label: "Rusty", note: "Dull, rusted look" },
+    // Shown as "GOAT"; the stored key stays "mythic" so saved looks keep working.
+    mythic: { icon: "🐐", label: "GOAT", note: "Shifting holographic rainbow — the very top" },
+    // Shown as "Chitken"; the stored key stays "rusty" so saved looks keep working.
+    rusty: { icon: "🐣", label: "Chitken", note: "Fresh out of the egg, in a straw nest" },
     cursed: { icon: "💀", label: "Cursed", note: "Dark and glitchy" }
   };
 
@@ -1078,11 +1081,21 @@
     return style ? ` data-pstyle="${style}"` : "";
   }
 
-  function playerStyleBadge(player) {
+  // Icon shown next to a player's name: their own icon if an Admin chose
+  // one, otherwise their look's icon, otherwise none.
+  function playerIconOf(player) {
+    const own = typeof player?.icon === "string" ? player.icon : "";
+    if (own) return own;
     const style = playerStyleOf(player);
-    return style && PLAYER_STYLES[style].icon
-      ? `<span class="pstyle-badge" title="${PLAYER_STYLES[style].label}" aria-label="${PLAYER_STYLES[style].label}">${PLAYER_STYLES[style].icon}</span>`
-      : "";
+    return style ? PLAYER_STYLES[style].icon || "" : "";
+  }
+
+  function playerStyleBadge(player) {
+    const icon = playerIconOf(player);
+    if (!icon) return "";
+    const style = playerStyleOf(player);
+    const label = player?.icon ? "Player icon" : PLAYER_STYLES[style].label;
+    return `<span class="pstyle-badge" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">${escapeHtml(icon)}</span>`;
   }
 
   function rankingTableContent() {

@@ -77,6 +77,8 @@ def create_default_data():
         "next_match_id": 1,
         # Admin-chosen look per player name (e.g. "mythic", "rusty"); display only.
         "player_styles": {},
+        # Admin-chosen emoji per player name, shown next to the name; display only.
+        "player_icons": {},
         # Stars given by win/lose/play/off streaks; used by matches saved next.
         "streak_rules": copy.deepcopy(DEFAULT_STREAK_RULES),
     }
@@ -291,6 +293,8 @@ def load_data():
 
     if not isinstance(loaded_data.get("player_styles"), dict):
         loaded_data["player_styles"] = {}
+    if not isinstance(loaded_data.get("player_icons"), dict):
+        loaded_data["player_icons"] = {}
 
     try:
         loaded_data["streak_rules"] = normalize_streak_rules(

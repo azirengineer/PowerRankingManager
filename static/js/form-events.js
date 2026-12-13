@@ -138,6 +138,8 @@
 
         const newStyle = String(values.style || "");
         const styleChanged = newStyle !== (form.dataset.style || "");
+        const newIcon = String(values.icon || "");
+        const oldIcon = (state.players || []).find(player => player.name === form.dataset.name)?.icon || "";
 
         if (newName !== name) {
           await request("/admin/players/rename", {
@@ -152,6 +154,10 @@
         if (styleChanged) {
           await request("/admin/players/style", { method: "POST", body: { name, style: newStyle } });
           form.dataset.style = newStyle;
+        }
+
+        if (newIcon !== oldIcon) {
+          await request("/admin/players/icon", { method: "POST", body: { name, icon: newIcon } });
         }
 
         await request(`/admin/players/${encodeURIComponent(name)}`, {

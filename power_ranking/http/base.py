@@ -143,6 +143,7 @@ class BaseHandler:
 
         if path in {
             "/app.js",
+            "/js/emoji-data.js",
             "/js/features/ranking.js",
             "/js/features/random-teams.js",
             "/js/features/matches.js",
@@ -172,6 +173,7 @@ class BaseHandler:
         allowed_files = {
             "index.html": "text/html; charset=utf-8",
             "app.js": "text/javascript; charset=utf-8",
+            "js/emoji-data.js": "text/javascript; charset=utf-8",
             "js/features/ranking.js": "text/javascript; charset=utf-8",
             "js/features/random-teams.js": "text/javascript; charset=utf-8",
             "js/features/matches.js": "text/javascript; charset=utf-8",
@@ -265,6 +267,7 @@ class BaseHandler:
             "/api/admin/players/undo-edit": self.handle_undo_player_edit,
             "/api/admin/players/rename": self.handle_rename_player,
             "/api/admin/players/style": self.handle_player_style,
+            "/api/admin/players/icon": self.handle_player_icon,
             "/api/admin/players/import-ranking": self.handle_import_ranking,
         }
 

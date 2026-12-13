@@ -1,3 +1,5 @@
+import re
+
 from .common import *
 
 PLAYER_EDIT_FIELDS = (
@@ -11,6 +13,59 @@ PLAYER_EDIT_FIELDS = (
 PLAYER_STREAK_FIELDS = PLAYER_EDIT_FIELDS[2:]
 # Special looks an Admin can give a player ("" = normal).
 PLAYER_STYLES = ("", "diamond", "mythic", "rusty", "cursed")
+# Looks an Admin makes (data["custom_looks"]). Colours are #rrggbb only, so
+# they can go into the page's CSS as they are.
+MAX_CUSTOM_LOOKS = 50
+MAX_LOOK_LABEL_LENGTH = 24
+LOOK_GLOWS = ("none", "soft", "strong")
+LOOK_EFFECTS = ("none", "holo", "twinkle", "glitch")
+HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def is_known_look(style):
+    """A built-in look key, a custom look id, or "" (no look)."""
+    return style in PLAYER_STYLES or any(
+        look["id"] == style for look in data.get("custom_looks", [])
+    )
+
+
+def normalize_custom_look(raw):
+    """Return a clean look (without id) from the request, or raise ValueError."""
+    if not isinstance(raw, dict):
+        raise ValueError("Look must be a JSON object.")
+    label = raw.get("label")
+    if not isinstance(label, str) or not label.strip():
+        raise ValueError("Give the look a name.")
+    label = " ".join(label.split())
+    if len(label) > MAX_LOOK_LABEL_LENGTH:
+        raise ValueError(f"Look name: at most {MAX_LOOK_LABEL_LENGTH} characters.")
+    icon = raw.get("icon", "")
+    if not valid_player_icon(icon):
+        raise ValueError("Look icon must be one emoji.")
+    colors = raw.get("colors")
+    if (
+        not isinstance(colors, list) or not 1 <= len(colors) <= 3
+        or not all(isinstance(color, str) and HEX_COLOR.match(color) for color in colors)
+    ):
+        raise ValueError("Background: 1 to 3 colours like #aabbcc.")
+    for field in ("border", "text"):
+        if not isinstance(raw.get(field), str) or not HEX_COLOR.match(raw[field]):
+            raise ValueError(f"{field.title()} colour must look like #aabbcc.")
+    if raw.get("glow") not in LOOK_GLOWS:
+        raise ValueError("Unknown glow.")
+    if raw.get("effect") not in LOOK_EFFECTS:
+        raise ValueError("Unknown effect.")
+    return {
+        "label": label,
+        "icon": icon,
+        "colors": [color.lower() for color in colors],
+        "border": raw["border"].lower(),
+        "text": raw["text"].lower(),
+        "glow": raw["glow"],
+        "effect": raw["effect"],
+    }
+
+
 # A player icon is one emoji (possibly a ZWJ/flag/keycap sequence).
 MAX_PLAYER_ICON_LENGTH = 16
 
@@ -621,7 +676,10 @@ class PlayerRoutes:
                     return
 
                 style = item.get("style")
-                if style is not None and (not isinstance(style, str) or style not in PLAYER_STYLES):
+                # A custom look made on another server is not here: leave the look as it is.
+                if isinstance(style, str) and style.startswith("c-") and not is_known_look(style):
+                    style = None
+                if style is not None and (not isinstance(style, str) or not is_known_look(style)):
                     self.send_error_json(
                         HTTPStatus.BAD_REQUEST, f"{name}: unknown look \"{style}\"."
                     )
@@ -691,7 +749,7 @@ class PlayerRoutes:
         style = body.get("style", "")
         if style is None:
             style = ""
-        if not isinstance(name, str) or not isinstance(style, str) or style not in PLAYER_STYLES:
+        if not isinstance(name, str) or not isinstance(style, str) or not is_known_look(style):
             self.send_error_json(HTTPStatus.BAD_REQUEST, "Unknown player or style.")
             return
 
@@ -735,3 +793,66 @@ class PlayerRoutes:
             save_data()
 
         self.send_json(HTTPStatus.OK, {"message": "Player icon saved.", "name": name, "icon": icon})
+
+    def handle_save_look(self, body):
+        """Create a custom look, or change one (body.id); built-in looks are fixed."""
+        admin = self.require_roles("Admin")
+
+        if admin is None:
+            return
+
+        look_id = body.get("id") if isinstance(body, dict) else None
+        try:
+            look = normalize_custom_look(body.get("look") if isinstance(body, dict) else None)
+        except ValueError as exc:
+            self.send_error_json(HTTPStatus.BAD_REQUEST, str(exc))
+            return
+
+        with DATA_LOCK:
+            looks = data.setdefault("custom_looks", [])
+            if look_id is None:
+                if len(looks) >= MAX_CUSTOM_LOOKS:
+                    self.send_error_json(
+                        HTTPStatus.BAD_REQUEST, f"At most {MAX_CUSTOM_LOOKS} custom looks."
+                    )
+                    return
+                look_id = "c-" + secrets.token_hex(4)
+                while any(item["id"] == look_id for item in looks):
+                    look_id = "c-" + secrets.token_hex(4)
+                looks.append({"id": look_id, **look})
+            else:
+                target = next((item for item in looks if item["id"] == look_id), None)
+                if target is None:
+                    self.send_error_json(HTTPStatus.NOT_FOUND, "Look not found.")
+                    return
+                target.update(look)
+            save_data()
+            saved = copy.deepcopy(looks)
+
+        self.send_json(HTTPStatus.OK, {"message": "Look saved.", "id": look_id, "custom_looks": saved})
+
+    def handle_delete_look(self, body):
+        """Delete a custom look; players who had it go back to no look."""
+        admin = self.require_roles("Admin")
+
+        if admin is None:
+            return
+
+        look_id = body.get("id") if isinstance(body, dict) else None
+        with DATA_LOCK:
+            looks = data.setdefault("custom_looks", [])
+            if not any(item["id"] == look_id for item in looks):
+                self.send_error_json(HTTPStatus.NOT_FOUND, "Look not found.")
+                return
+            data["custom_looks"] = [item for item in looks if item["id"] != look_id]
+            styles = data.setdefault("player_styles", {})
+            cleared = [name for name, style in styles.items() if style == look_id]
+            for name in cleared:
+                del styles[name]
+            save_data()
+            saved = copy.deepcopy(data["custom_looks"])
+
+        self.send_json(HTTPStatus.OK, {
+            "message": "Look deleted.", "custom_looks": saved, "cleared_players": cleared,
+        })
+

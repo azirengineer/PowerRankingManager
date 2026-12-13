@@ -449,7 +449,18 @@
         await refreshState();
         showNotice("Ranking refreshed.");
 
+      } else if (action === "view-as") {
+        if (state?.current_user?.role !== "Admin") return;
+        const role = button.dataset.role;
+        viewAsRole = PREVIEW_ROLES.includes(role) ? role : "";
+        // Admin-only dialogs and menus do not belong to the previewed role.
+        $$(".edit-modal-backdrop").forEach(modal => modal.remove());
+        renderApp();
+        if (!viewAsRole) startApprovalNotificationPolling();
+        showNotice(viewAsRole ? `Previewing as ${viewAsRole}.` : "Back to your Admin view.");
+
       } else if (action === "logout") {
+        viewAsRole = "";
         await request("/logout", { method: "POST", body: {} });
         state = await request("/state");
         activeTab = "ranking";
@@ -560,6 +571,24 @@
             form.elements.icon.value = emoji;
             updatePlayerIconField(form);
             $("[data-action='open-icon-picker']", form)?.focus();
+          }
+        });
+
+      } else if (action === "new-look" || action === "edit-look") {
+        // Custom looks: the editor opens above the Edit Player dialog, and
+        // the look options there are redrawn after a save or delete.
+        if (!roleIs("Admin")) return;
+        const form = button.closest("form");
+        if (!form) return;
+        const id = action === "edit-look" ? button.dataset.look : "";
+        openLookEditor({
+          id,
+          sampleName: form.dataset.name || "Player",
+          onDone: savedId => {
+            const selected = form.elements.style?.value || "";
+            // A new look gets picked; a deleted look that was picked falls back to Normal.
+            const next = !id && savedId ? savedId : (playerLooks()[selected] ? selected : "");
+            refreshLookOptions(form, next);
           }
         });
 

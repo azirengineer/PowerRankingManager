@@ -35,6 +35,9 @@
   const drinkSettlementDrafts = new Map();
   const drinkSettlementResults = new Map();
   let settlementChipMenu = null;
+  // Admin only: show the app as another role would see it ("" = own role).
+  // Display only; requests still go out with the Admin's own account.
+  let viewAsRole = "";
 
   const css = `
     :root {
@@ -528,9 +531,9 @@
     :root #edit-player-backdrop .edit-modal input:not([type="checkbox"]):not([type="radio"]),
     :root #edit-player-backdrop .edit-modal select { min-height: 0; height: 34px; padding-top: 0; padding-bottom: 0; font-size: 14px; }
     #edit-player-backdrop .edit-modal .form-grid { margin-top: 10px; gap: 10px; }
-    #edit-player-backdrop .pstyle-pick { flex-wrap: nowrap; gap: 6px; margin-top: 10px; }
+    #edit-player-backdrop .pstyle-pick { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
     #edit-player-backdrop .pstyle-pick legend { margin-bottom: 4px; font-size: 13px; }
-    #edit-player-backdrop .pstyle-option { flex: 1 1 0; min-width: 0; padding: 5px 4px; gap: 3px; }
+    #edit-player-backdrop .pstyle-option { position: relative; min-width: 0; padding: 5px 4px; gap: 3px; }
     #edit-player-backdrop .pstyle-sample { max-width: 100%; padding: 2px 8px; font-size: 11px; }
     #edit-player-backdrop .pstyle-option small { font-size: 10.5px; white-space: nowrap; }
     #edit-player-backdrop .streak-title { margin: 14px 0 6px; font-size: 14px; }
@@ -598,8 +601,7 @@
     @media (prefers-reduced-motion: reduce) { .tier-select-list { animation: none; } }
     @media (max-width: 520px) {
       #edit-player-backdrop .streak-grid { grid-template-columns: 1fr; }
-      #edit-player-backdrop .pstyle-pick { flex-wrap: wrap; }
-      #edit-player-backdrop .pstyle-option { flex: 1 1 30%; }
+      #edit-player-backdrop .pstyle-pick { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     }
 
     .edit-modal-actions {
@@ -701,6 +703,24 @@
       padding: 14px 6px 0;
       border-top: 1px solid var(--line);
     }
+
+    /* Admin: preview the app as another role. */
+    .view-as { display: grid; gap: 4px; }
+    .view-as-seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+    :root:root .view-as-seg button {
+      min-height: 0; padding: 6px 4px; border: 0; border-radius: 0; background: transparent; box-shadow: none;
+      color: var(--muted); font-size: 12px; font-weight: 700;
+    }
+    :root:root .view-as-seg button + button { border-left: 1px solid var(--line); }
+    :root:root .view-as-seg button:hover { color: var(--text); }
+    :root:root .view-as-seg button.active { background: var(--accent); color: #fff; }
+    .view-as-banner {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 16px; padding: 10px 14px;
+      border: 1px dashed var(--accent); border-radius: 12px;
+      background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: 13px;
+    }
+    .view-as-banner span { flex: 1 1 260px; }
+    :root .view-as-banner button { min-height: 0; padding: 6px 12px; font-size: 12px; }
 
     .topbar {
       display: flex;
@@ -4241,11 +4261,17 @@
     :root:root .rt-member[data-pstyle="mythic"],
     :root:root .rm-chip[data-pstyle="mythic"],
     :root:root .rm-row[data-pstyle="mythic"],
-    .pstyle-sample[data-pstyle="mythic"] {
+    .pstyle-sample[data-pstyle="mythic"],
+    :root:root .rt-tier[data-tier] .rt-chip[data-peffect="holo"]:has(input:checked),
+    :root:root .rt-member[data-peffect="holo"],
+    :root:root .rm-chip[data-peffect="holo"],
+    :root:root .rm-row[data-peffect="holo"],
+    .pstyle-sample[data-peffect="holo"] {
       background-size: 300% 300%;
       animation: pstyle-holo 6s linear infinite;
     }
-    :root:root .rt-member.rt-deal[data-pstyle="mythic"] {
+    :root:root .rt-member.rt-deal[data-pstyle="mythic"],
+    :root:root .rt-member.rt-deal[data-peffect="holo"] {
       animation: rt-deal .45s cubic-bezier(.2, .9, .3, 1.25) both, pstyle-holo 6s linear infinite;
     }
     @keyframes pstyle-holo {
@@ -4257,14 +4283,24 @@
     :root:root .rt-tier[data-tier] .rt-chip[data-pstyle="diamond"]:has(input:checked),
     :root:root .rm-chip[data-pstyle="diamond"],
     :root:root .rm-row[data-pstyle="diamond"],
-    .pstyle-sample[data-pstyle="diamond"] { position: relative; overflow: hidden; }
+    .pstyle-sample[data-pstyle="diamond"],
+    :root:root .rt-member[data-peffect="twinkle"],
+    :root:root .rt-tier[data-tier] .rt-chip[data-peffect="twinkle"]:has(input:checked),
+    :root:root .rm-chip[data-peffect="twinkle"],
+    :root:root .rm-row[data-peffect="twinkle"],
+    .pstyle-sample[data-peffect="twinkle"] { position: relative; overflow: hidden; }
     /* The sparkle uses ::before: ::after is the Tier 1 shine sweep, and
        sharing it made a Tier 1 diamond player lose the shine. */
     :root:root .rt-member[data-pstyle="diamond"]::before,
     :root:root .rt-tier[data-tier] .rt-chip[data-pstyle="diamond"]:has(input:checked)::before,
     :root:root .rm-chip[data-pstyle="diamond"]::before,
     :root:root .rm-row[data-pstyle="diamond"]::before,
-    .pstyle-sample[data-pstyle="diamond"]::before {
+    .pstyle-sample[data-pstyle="diamond"]::before,
+    :root:root .rt-member[data-peffect="twinkle"]::before,
+    :root:root .rt-tier[data-tier] .rt-chip[data-peffect="twinkle"]:has(input:checked)::before,
+    :root:root .rm-chip[data-peffect="twinkle"]::before,
+    :root:root .rm-row[data-peffect="twinkle"]::before,
+    .pstyle-sample[data-peffect="twinkle"]::before {
       content: "✦";
       position: absolute; top: 0; right: 4px; inset-inline-start: auto;
       width: auto; transform: none; background: none;
@@ -4283,7 +4319,13 @@
     :root:root [data-pstyle="cursed"] .rm-chip-name,
     :root:root [data-pstyle="cursed"] .rm-row-name,
     .pstyle-sample[data-pstyle="cursed"],
-    .pstyle-name[data-pstyle="cursed"] { animation: pstyle-glitch 3.4s steps(1, end) infinite; }
+    .pstyle-name[data-pstyle="cursed"],
+    :root:root [data-peffect="glitch"] .rt-member-name,
+    :root:root [data-peffect="glitch"] .rt-chip-name,
+    :root:root [data-peffect="glitch"] .rm-chip-name,
+    :root:root [data-peffect="glitch"] .rm-row-name,
+    .pstyle-sample[data-peffect="glitch"],
+    .pstyle-name[data-peffect="glitch"] { animation: pstyle-glitch 3.4s steps(1, end) infinite; }
     @keyframes pstyle-glitch {
       0%, 88%, 100% { text-shadow: none; }
       90% { text-shadow: 1.5px 0 #ff3b6b99, -1.5px 0 #3bd5ff99; }
@@ -4317,6 +4359,46 @@
     .pstyle-option:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
     .pstyle-option:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
     .pstyle-option small { color: var(--muted); font-size: 11px; }
+    .pstyle-option small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+    :root:root .pstyle-option .pstyle-edit {
+      position: absolute; box-shadow: none; top: 2px; right: 2px; width: 20px; height: 20px; min-height: 0; padding: 0;
+      border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 11px; line-height: 1;
+    }
+    :root:root .pstyle-option .pstyle-edit:hover { background: var(--line); color: var(--text); }
+    :root:root .pstyle-option.pstyle-new {
+      align-content: center; border: 1px dashed var(--line); border-radius: 10px; background: transparent; box-shadow: none;
+      color: var(--muted); font: inherit; font-size: 12px; font-weight: 700; min-height: 0;
+    }
+    :root:root .pstyle-option.pstyle-new:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* Look editor (Admin: Edit player → Special look → New look / ✎). */
+    /* Opened after the Edit player modal, so it sits above it; confirm
+       dialogs and the emoji picker open above it in turn. */
+    :root .edit-modal.look-editor { width: min(480px, 100%); max-width: 480px; max-height: calc(100vh - 32px); overflow-y: auto; padding: 16px 18px; }
+    .look-editor h2 { margin: 0 0 10px; font-size: 17px; }
+    .look-editor-preview {
+      display: grid; place-items: center; margin-bottom: 12px; padding: 14px;
+      border: 1px dashed var(--line); border-radius: 12px;
+    }
+    .look-editor-preview .pstyle-sample { max-width: 220px; padding: 5px 16px; font-size: 14px; }
+    .look-editor-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 8px; margin-top: 8px; }
+    .look-editor-row > span { font-size: 12px; font-weight: 700; color: var(--muted); }
+    .look-editor-row .look-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    :root .look-editor input[type="text"] { height: 32px; min-height: 0; padding: 0 10px; font-size: 14px; }
+    :root .look-editor input[type="color"] {
+      width: 38px; height: 30px; min-height: 0; padding: 2px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer;
+    }
+    :root .look-editor .look-inline button { min-height: 0; padding: 5px 9px; font-size: 12px; }
+    .look-editor-row .look-inline:has([data-look-preset]) { gap: 4px; }
+    .look-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+    .look-seg label { position: relative; margin: 0; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+    .look-seg label + label { border-left: 1px solid var(--line); }
+    .look-seg input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+    .look-seg label:has(input:checked) { background: var(--accent); color: #fff; }
+    .look-seg label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .look-icon-preview { display: inline-grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 8px; font-size: 18px; }
+    .look-editor-actions { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+    .look-editor-actions .look-delete { margin-right: auto; }
     .pstyle-sample {
       display: inline-block; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px;
@@ -4844,6 +4926,7 @@
       if (typeof saved.tab === "string") activeTab = saved.tab;
       if (typeof saved.drinkTab === "string") activeDrinkTab = saved.drinkTab;
       if (typeof saved.drinkShopId === "string") activeDrinkShopId = saved.drinkShopId;
+      if (PREVIEW_ROLES.includes(saved.viewAs)) viewAsRole = saved.viewAs;
     } catch (error) {
       console.warn("Unable to restore the previous view.", error);
     }
@@ -4854,7 +4937,8 @@
       sessionStorage.setItem(VIEW_STORAGE_KEY, JSON.stringify({
         tab: activeTab,
         drinkTab: activeDrinkTab,
-        drinkShopId: activeDrinkShopId
+        drinkShopId: activeDrinkShopId,
+        viewAs: viewAsRole
       }));
     } catch {
       // Storage can be unavailable (private mode, quota); the view just won't persist.
@@ -5042,8 +5126,21 @@
     return payload;
   }
 
+  const PREVIEW_ROLES = ["Operator", "Viewer"];
+
+  // The role the page is drawn for: an Admin previewing another role gets
+  // that role, everyone else their own.
+  function effectiveRole() {
+    const real = state?.current_user?.role || "";
+    return real === "Admin" && PREVIEW_ROLES.includes(viewAsRole) ? viewAsRole : real;
+  }
+
+  function isPreviewingRole() {
+    return !!state?.current_user && effectiveRole() !== state.current_user.role;
+  }
+
   function roleIs(...roles) {
-    return !!state?.current_user && roles.includes(state.current_user.role);
+    return !!state?.current_user && roles.includes(effectiveRole());
   }
 
   function starsText(n) {

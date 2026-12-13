@@ -11,6 +11,7 @@
       ...(roleIs("Admin") ? ["players", "users"] : [])
     ];
     if (!allowedTabs.includes(activeTab)) activeTab = "ranking";
+    syncCustomLookStyles();
 
     const content =
       activeTab === "ranking" ? rankingContent() :
@@ -28,6 +29,14 @@
           <div class="panel">
             <strong>Password update required.</strong>
             Please change your password before continuing.
+          </div>
+        ` : ""}
+
+        ${isPreviewingRole() ? `
+          <div class="view-as-banner" role="status">
+            <span>👁 Previewing as <strong>${escapeHtml(effectiveRole())}</strong>: the app looks as it does for that role.
+            Anything you still do here runs with your Admin account.</span>
+            <button type="button" data-action="view-as" data-role="Admin">Back to Admin</button>
           </div>
         ` : ""}
 

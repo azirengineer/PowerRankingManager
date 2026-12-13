@@ -18,7 +18,7 @@ The backend uses only the Python standard library, so there is nothing to instal
 
   Before you save, each player shows a preview of their new tier and stars. Saved matches are listed beside the form with full details.
 - **Drink orders**: several shops, each with its own menu of drinks, food and toppings in S/M/L sizes. You can record orders and export or import a shop's menu as JSON. Bills can be settled per person or per team.
-- **Players and users**: admins add, rename and delete players, and can give a player a special look (Diamond, GOAT, Chitken, Cursed) and their own icon, chosen from every emoji (searchable, grouped). Admins also manage accounts, roles and pending sign-ups.
+- **Players and users**: admins add, rename and delete players, and can give a player a special look and their own icon. The built-in looks (Diamond, GOAT, Chitken, Cursed) are fixed; admins can also create custom looks with a name, icon, 1–3 background colours, border and text colours, a glow and an effect (rainbow drift, sparkle or glitch), starting from a built-in one if they like. A player's own icon is chosen from every emoji (searchable, grouped). Admins also manage accounts, roles and pending sign-ups.
 - **Themes**: Light and Dark, both with a soft (neumorphic) look. Animations respect the system "reduce motion" setting.
 
 ## How the ranking works
@@ -83,6 +83,8 @@ By default the app only listens on this computer. Do not expose it to a public n
 | **Admin** | Everything, including editing players and the ranking, streak rules, deleting matches, and managing user accounts |
 
 New sign-ups wait for an admin's approval.
+
+Admins can use **View as** (bottom of the sidebar) to see the app as an Operator or a Viewer sees it, to review those roles. It only changes what is shown. Anything still done in that view runs with the admin's own account.
 
 ### Account security
 

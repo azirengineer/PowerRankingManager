@@ -259,7 +259,7 @@
   function updatePlayerIconField(form) {
     if (!form) return;
     const own = form.elements.icon.value;
-    const look = PLAYER_STYLES[form.elements.style?.value || ""];
+    const look = playerLooks()[form.elements.style?.value || ""];
     const shown = own || look?.icon || "";
     $(".picon-preview", form).textContent = shown || "—";
     $(".picon-preview", form).classList.toggle("is-empty", !shown);
@@ -377,6 +377,270 @@
     search.focus();
   }
 
+  // ---- Special looks: pick one, or create / edit a custom one ----
+  // Options of the Edit Player "Special look" fieldset (re-rendered after a
+  // custom look is saved or deleted).
+  function lookOptionsMarkup(name, selected) {
+    return `
+      <legend>Special look</legend>
+      <label class="pstyle-option">
+        <input type="radio" name="style" value="" ${selected ? "" : "checked"}>
+        <span class="pstyle-sample">${escapeHtml(name)}</span>
+        <small>Normal</small>
+      </label>
+      ${Object.entries(playerLooks()).map(([key, item]) => `
+        <label class="pstyle-option" title="${escapeHtml(item.note)}">
+          <input type="radio" name="style" value="${escapeHtml(key)}" ${selected === key ? "checked" : ""}>
+          <span class="pstyle-sample"${lookAttrs(key)}>${escapeHtml(name)}</span>
+          <small>${item.icon ? `${escapeHtml(item.icon)} ` : ""}${escapeHtml(item.label)}</small>
+          ${item.custom ? `<button type="button" class="pstyle-edit" data-action="edit-look" data-look="${escapeHtml(key)}"
+            title="Edit look" aria-label="Edit look ${escapeHtml(item.label)}">✎</button>` : ""}
+        </label>
+      `).join("")}
+      <button type="button" class="pstyle-option pstyle-new" data-action="new-look">+ New look</button>
+    `;
+  }
+
+  // Redraw the look options of the open Edit Player form, keeping (or
+  // changing to) the selected look.
+  function refreshLookOptions(form, selected) {
+    const fieldset = $(".pstyle-pick", form);
+    if (!fieldset) return;
+    fieldset.innerHTML = lookOptionsMarkup(form.dataset.name || "Player", selected);
+    updatePlayerIconField(form);
+  }
+
+  function lookDraftOf(look) {
+    const preset = look?.preset || look || {};
+    return {
+      label: look?.custom ? look.label : "",
+      icon: look?.icon || "",
+      colors: [...(preset.colors || ["#eef6ff", "#d4e4ff"])],
+      border: preset.border || "#5b8def",
+      text: preset.text || "#1e3a6b",
+      glow: preset.glow || "soft",
+      effect: preset.effect || "none"
+    };
+  }
+
+  function lookSegMarkup(name, options, value) {
+    return `<div class="look-seg" role="radiogroup">${Object.entries(options).map(([key, label]) => `
+      <label><input type="radio" name="${name}" value="${key}" ${key === value ? "checked" : ""}>${escapeHtml(label)}</label>
+    `).join("")}</div>`;
+  }
+
+  function closeLookEditor() {
+    const editor = $("#look-editor-backdrop");
+    if (!editor) return;
+    editor.cleanup?.();
+    editor.remove();
+  }
+
+  // Dialog to create a custom look (id "") or edit one; built-in looks are
+  // only offered as starting points. onDone(id or "") runs after a save or
+  // a delete.
+  function openLookEditor({ id = "", sampleName = "Player", onDone }) {
+    closeLookEditor();
+    const existing = id ? playerLooks()[id] : null;
+    if (id && !existing?.custom) return;
+    const draft = lookDraftOf(existing || PLAYER_STYLES.diamond);
+    if (!existing) draft.icon = "";
+    const colorInput = (name, value) => `<input type="color" name="${name}" value="${value}" aria-label="${name.replace("_", " ")}">`;
+    document.body.insertAdjacentHTML("beforeend", `
+      <div class="edit-modal-backdrop" id="look-editor-backdrop">
+        <section class="edit-modal look-editor" role="dialog" aria-modal="true" aria-labelledby="look-editor-title">
+          <h2 id="look-editor-title">${existing ? "Edit look" : "New look"}</h2>
+          <form id="look-editor-form" novalidate>
+            <div class="look-editor-preview">
+              <span class="pstyle-sample" data-pstyle="preview" data-look-preview>${escapeHtml(sampleName)}</span>
+            </div>
+            <div class="look-editor-row">
+              <span>Start from</span>
+              <div class="look-inline">
+                ${Object.entries(PLAYER_STYLES).map(([key, item]) => `
+                  <button type="button" data-look-preset="${key}" title="Copy the colours and effect of ${escapeHtml(item.label)}">${item.icon} ${escapeHtml(item.label)}</button>
+                `).join("")}
+              </div>
+            </div>
+            <label class="look-editor-row">
+              <span>Name</span>
+              <input type="text" name="label" maxlength="24" autocomplete="off" required
+                value="${escapeHtml(draft.label)}" placeholder="e.g. Ocean">
+            </label>
+            <div class="look-editor-row">
+              <span>Icon</span>
+              <div class="look-inline">
+                <span class="look-icon-preview" data-look-icon></span>
+                <input type="hidden" name="icon" value="${escapeHtml(draft.icon)}">
+                <button type="button" data-look-pick-icon>Choose…</button>
+                <button type="button" data-look-clear-icon>No icon</button>
+              </div>
+            </div>
+            <div class="look-editor-row">
+              <span>Background</span>
+              <div class="look-inline">
+                ${lookSegMarkup("color_count", { 1: "1", 2: "2", 3: "3" }, String(draft.colors.length))}
+                ${[0, 1, 2].map(index => colorInput(`color_${index + 1}`, draft.colors[index] || draft.colors[draft.colors.length - 1])).join("")}
+              </div>
+            </div>
+            <div class="look-editor-row">
+              <span>Border / text</span>
+              <div class="look-inline">${colorInput("border", draft.border)} ${colorInput("text", draft.text)}</div>
+            </div>
+            <div class="look-editor-row">
+              <span>Glow</span>
+              <div class="look-inline">${lookSegMarkup("glow", LOOK_GLOWS, draft.glow)}</div>
+            </div>
+            <div class="look-editor-row">
+              <span>Effect</span>
+              <div class="look-inline">${lookSegMarkup("effect", LOOK_EFFECTS, draft.effect)}</div>
+            </div>
+            <div class="look-editor-actions">
+              ${existing ? `<button type="button" class="danger look-delete" data-look-delete>Delete</button>` : ""}
+              <button type="button" data-look-cancel ${existing ? "" : `style="margin-left:auto"`}>Cancel</button>
+              <button type="submit" class="primary">Save</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    `);
+    const backdrop = $("#look-editor-backdrop");
+    const form = $("#look-editor-form", backdrop);
+    const preview = $("[data-look-preview]", backdrop);
+
+    const read = () => {
+      const count = Number(form.elements.color_count.value) || 1;
+      return {
+        label: form.elements.label.value.trim(),
+        icon: form.elements.icon.value,
+        colors: [1, 2, 3].slice(0, count).map(index => form.elements[`color_${index}`].value.toLowerCase()),
+        border: form.elements.border.value.toLowerCase(),
+        text: form.elements.text.value.toLowerCase(),
+        glow: form.elements.glow.value,
+        effect: form.elements.effect.value
+      };
+    };
+    const update = () => {
+      const look = read();
+      Object.entries(lookCssVars(look)).forEach(([name, value]) => preview.style.setProperty(name, value));
+      if (look.effect === "none") preview.removeAttribute("data-peffect");
+      else preview.dataset.peffect = look.effect;
+      // Restart the animation so a new effect shows at once.
+      preview.style.animation = "none";
+      void preview.offsetWidth;
+      preview.style.animation = "";
+      preview.textContent = `${look.icon ? `${look.icon} ` : ""}${sampleName}`;
+      $("[data-look-icon]", backdrop).textContent = look.icon || "—";
+      $("[data-look-clear-icon]", backdrop).hidden = !look.icon;
+      [1, 2, 3].forEach(index => { form.elements[`color_${index}`].hidden = index > look.colors.length; });
+    };
+    const setRadio = (name, value) => {
+      [...form.querySelectorAll(`input[name="${name}"]`)].forEach(input => { input.checked = input.value === String(value); });
+    };
+    const applyPreset = key => {
+      const preset = lookDraftOf(PLAYER_STYLES[key]);
+      setRadio("color_count", preset.colors.length);
+      preset.colors.forEach((color, index) => { form.elements[`color_${index + 1}`].value = color; });
+      form.elements.border.value = preset.border;
+      form.elements.text.value = preset.text;
+      setRadio("glow", preset.glow);
+      setRadio("effect", preset.effect);
+      if (!form.elements.icon.value) form.elements.icon.value = PLAYER_STYLES[key].icon;
+      update();
+    };
+
+    let busy = false;
+    const save = async () => {
+      if (busy) return;
+      const look = read();
+      if (!look.label) {
+        showNotice("Give the look a name.", "error");
+        form.elements.label.focus();
+        return;
+      }
+      busy = true;
+      try {
+        const result = await request("/admin/looks", { method: "POST", body: { id: id || undefined, look } });
+        state.custom_looks = result.custom_looks;
+        syncCustomLookStyles();
+        closeLookEditor();
+        showNotice(existing ? "Look updated." : "Look created.");
+        onDone?.(result.id);
+      } catch (error) {
+        showNotice(error.message, "error");
+      } finally {
+        busy = false;
+      }
+    };
+    const remove = async () => {
+      if (busy) return;
+      const users = (state.players || []).filter(player => player.style === id).length;
+      const message = users
+        ? `Delete the look "${existing.label}"? ${users} player${users === 1 ? "" : "s"} using it will go back to Normal.`
+        : `Delete the look "${existing.label}"?`;
+      if (!await appConfirm(message, { confirmText: "Delete", danger: true })) return;
+      busy = true;
+      try {
+        const result = await request("/admin/looks/delete", { method: "POST", body: { id } });
+        state.custom_looks = result.custom_looks;
+        const cleared = new Set(result.cleared_players || []);
+        (state.players || []).forEach(player => { if (cleared.has(player.name)) player.style = ""; });
+        syncCustomLookStyles();
+        closeLookEditor();
+        showNotice("Look deleted.");
+        onDone?.("");
+      } catch (error) {
+        showNotice(error.message, "error");
+      } finally {
+        busy = false;
+      }
+    };
+
+    form.addEventListener("input", update);
+    form.addEventListener("change", update);
+    // Handled here: keep the page-wide submit handler out of it.
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      event.stopPropagation();
+      save();
+    });
+    backdrop.addEventListener("click", event => {
+      // Keep the page-wide click handler (data-action) out of it.
+      event.stopPropagation();
+      const preset = event.target.closest("[data-look-preset]");
+      if (preset) return applyPreset(preset.dataset.lookPreset);
+      if (event.target.closest("[data-look-pick-icon]")) {
+        return openEmojiPicker({
+          current: form.elements.icon.value,
+          onPick: emoji => {
+            form.elements.icon.value = emoji;
+            update();
+            $("[data-look-pick-icon]", backdrop)?.focus();
+          }
+        });
+      }
+      if (event.target.closest("[data-look-clear-icon]")) {
+        form.elements.icon.value = "";
+        update();
+        return;
+      }
+      if (event.target.closest("[data-look-delete]")) return remove();
+      if (event.target === backdrop || event.target.closest("[data-look-cancel]")) closeLookEditor();
+    });
+    // Escape closes only this dialog, not the Edit Player one under it (the
+    // emoji picker and confirm dialog catch Escape first while open).
+    const onKey = event => {
+      if (event.key !== "Escape" || $("#emoji-picker-backdrop") || $(".app-dialog-backdrop")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeLookEditor();
+    };
+    document.addEventListener("keydown", onKey, true);
+    backdrop.cleanup = () => document.removeEventListener("keydown", onKey, true);
+    update();
+    form.elements.label.focus();
+  }
+
   // Render the Edit Player modal with direct streak controls.
   function editPlayerModal(player) {
     const streaks = [
@@ -403,19 +667,7 @@
             </div>
 
             <fieldset class="pstyle-pick">
-              <legend>Special look</legend>
-              <label class="pstyle-option">
-                <input type="radio" name="style" value="" ${playerStyleOf(player) ? "" : "checked"}>
-                <span class="pstyle-sample">${escapeHtml(player.name)}</span>
-                <small>Normal</small>
-              </label>
-              ${Object.entries(PLAYER_STYLES).map(([key, item]) => `
-                <label class="pstyle-option" title="${escapeHtml(item.note)}">
-                  <input type="radio" name="style" value="${key}" ${playerStyleOf(player) === key ? "checked" : ""}>
-                  <span class="pstyle-sample" data-pstyle="${key}">${escapeHtml(player.name)}</span>
-                  <small>${item.icon ? `${item.icon} ` : ""}${item.label}</small>
-                </label>
-              `).join("")}
+              ${lookOptionsMarkup(player.name, playerStyleOf(player))}
             </fieldset>
 
             <div class="field picon-field">

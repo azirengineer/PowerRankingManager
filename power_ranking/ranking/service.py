@@ -667,6 +667,7 @@ def build_state(handler):
         "players": player_rows(),
         "match_history": copy.deepcopy(data["match_history"]),
         "streak_rules": copy.deepcopy(data["streak_rules"]),
+        "custom_looks": copy.deepcopy(data["custom_looks"]),
     }
 
     if current_user:

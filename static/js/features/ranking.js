@@ -71,6 +71,18 @@
             ${escapeHtml(user.username)}
             · <span class="badge">${escapeHtml(user.role)}</span>
           </div>
+          ${user.role === "Admin" ? `
+            <div class="view-as" role="group" aria-label="View the app as">
+              <span class="muted small">View as</span>
+              <div class="view-as-seg">
+                ${["Admin", ...PREVIEW_ROLES].map(role => `
+                  <button type="button" data-action="view-as" data-role="${role}"
+                    class="${effectiveRole() === role ? "active" : ""}"
+                    aria-pressed="${effectiveRole() === role}">${role}</button>
+                `).join("")}
+              </div>
+            </div>
+          ` : ""}
           <button class="ghost" data-action="password">Change password</button>
           <button data-action="logout">Log out</button>
         </div>
@@ -1060,25 +1072,58 @@
     await refreshState();
   }
 
-  // Special looks an Admin can give a player (display only).
+  // Built-in looks an Admin can give a player (display only). They cannot be
+  // changed or deleted; each also serves as a starting point ("preset") for
+  // a custom look, with colours close to its own CSS.
   const PLAYER_STYLES = {
-    diamond: { icon: "💎", label: "Diamond", note: "Icy, sparkling — above gold" },
+    diamond: {
+      icon: "💎", label: "Diamond", note: "Icy, sparkling — above gold",
+      preset: { colors: ["#f3fcff", "#d4f0ff", "#e9e2ff"], border: "#6cc4ea", text: "#17587a", glow: "soft", effect: "twinkle" }
+    },
     // Shown as "GOAT"; the stored key stays "mythic" so saved looks keep working.
-    mythic: { icon: "🐐", label: "GOAT", note: "Shifting holographic rainbow — the very top" },
+    mythic: {
+      icon: "🐐", label: "GOAT", note: "Shifting holographic rainbow — the very top",
+      preset: { colors: ["#ffd6e4", "#ffeaa8", "#bfe7ff"], border: "#a97cf5", text: "#47207a", glow: "soft", effect: "holo" }
+    },
     // Shown as "Chitken"; the stored key stays "rusty" so saved looks keep working.
-    rusty: { icon: "🐣", label: "Chitken", note: "Fresh out of the egg, in a straw nest" },
-    cursed: { icon: "💀", label: "Cursed", note: "Dark and glitchy" }
+    rusty: {
+      icon: "🐣", label: "Chitken", note: "Fresh out of the egg, in a straw nest",
+      preset: { colors: ["#fffcf2", "#fff8e7", "#f7ecd0"], border: "#d4a017", text: "#6b4a1f", glow: "none", effect: "none" }
+    },
+    cursed: {
+      icon: "💀", label: "Cursed", note: "Dark and glitchy",
+      preset: { colors: ["#2a2233", "#3b2d47", "#251d2c"], border: "#6e5a88", text: "#eadff7", glow: "soft", effect: "glitch" }
+    }
   };
+  const LOOK_EFFECTS = { none: "None", holo: "Rainbow drift", twinkle: "Sparkle", glitch: "Glitch" };
+  const LOOK_GLOWS = { none: "None", soft: "Soft", strong: "Strong" };
+
+  // Built-in and custom looks by key; custom ones (state.custom_looks) are
+  // keyed by their id ("c-…").
+  function playerLooks() {
+    const looks = { ...PLAYER_STYLES };
+    (state?.custom_looks || []).forEach(look => {
+      looks[look.id] = { ...look, custom: true, note: "Custom look" };
+    });
+    return looks;
+  }
 
   function playerStyleOf(player) {
     const style = player?.style || "";
-    return PLAYER_STYLES[style] ? style : "";
+    return playerLooks()[style] ? style : "";
   }
 
-  // ` data-pstyle="…"` for an element showing this player, or "".
+  // ` data-pstyle="…"` (plus the effect of a custom look) for an element
+  // showing this player, or "".
+  function lookAttrs(key) {
+    const look = playerLooks()[key];
+    if (!look) return "";
+    const effect = look.custom && LOOK_EFFECTS[look.effect] && look.effect !== "none" ? ` data-peffect="${look.effect}"` : "";
+    return ` data-pstyle="${escapeHtml(key)}"${effect}`;
+  }
+
   function playerStyleAttr(player) {
-    const style = playerStyleOf(player);
-    return style ? ` data-pstyle="${style}"` : "";
+    return lookAttrs(playerStyleOf(player));
   }
 
   // Icon shown next to a player's name: their own icon if an Admin chose
@@ -1087,15 +1132,47 @@
     const own = typeof player?.icon === "string" ? player.icon : "";
     if (own) return own;
     const style = playerStyleOf(player);
-    return style ? PLAYER_STYLES[style].icon || "" : "";
+    return style ? playerLooks()[style].icon || "" : "";
   }
 
   function playerStyleBadge(player) {
     const icon = playerIconOf(player);
     if (!icon) return "";
     const style = playerStyleOf(player);
-    const label = player?.icon ? "Player icon" : PLAYER_STYLES[style].label;
+    const label = player?.icon ? "Player icon" : playerLooks()[style].label;
     return `<span class="pstyle-badge" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">${escapeHtml(icon)}</span>`;
+  }
+
+  // CSS custom properties that draw a look (same ones the built-in looks set).
+  // Colours are #rrggbb (the server checks), so they are safe in CSS.
+  function lookCssVars(look) {
+    const colors = look.colors.length ? look.colors : ["#ffffff"];
+    const stops = colors.length === 1 ? [colors[0], colors[0]] : colors;
+    const bg = look.effect === "holo"
+      ? `linear-gradient(120deg, ${[...stops, stops[0]].join(", ")})`
+      : `linear-gradient(135deg, ${stops.join(", ")})`;
+    const glow = look.glow === "strong"
+      ? `0 0 0 1px ${look.border}, 0 0 14px ${look.border}aa`
+      : look.glow === "soft" ? `0 0 0 1px ${look.border}55, 0 0 8px ${look.border}66` : "none";
+    return { "--ps-bg": bg, "--ps-border": look.border, "--ps-text": look.text, "--ps-glow": glow };
+  }
+
+  // One <style> in <head> holds the CSS of every custom look; the page body
+  // is rebuilt on each render, the head is not.
+  function syncCustomLookStyles() {
+    let tag = document.getElementById("custom-looks-css");
+    if (!tag) {
+      tag = document.createElement("style");
+      tag.id = "custom-looks-css";
+      document.head.appendChild(tag);
+    }
+    const css = (state?.custom_looks || []).map(look => {
+      const hex = value => /^#[0-9a-f]{6}$/i.test(value);
+      if (!/^c-[0-9a-f]+$/.test(look.id) || !(look.colors || []).every(hex) || !hex(look.border) || !hex(look.text)) return "";
+      const vars = Object.entries(lookCssVars(look)).map(([name, value]) => `${name}: ${value};`).join(" ");
+      return `[data-pstyle="${look.id}"] { ${vars} }\n.pstyle-name[data-pstyle="${look.id}"] { color: ${look.border}; }`;
+    }).join("\n");
+    if (tag.textContent !== css) tag.textContent = css;
   }
 
   function rankingTableContent() {

@@ -268,6 +268,8 @@ class BaseHandler:
             "/api/admin/players/rename": self.handle_rename_player,
             "/api/admin/players/style": self.handle_player_style,
             "/api/admin/players/icon": self.handle_player_icon,
+            "/api/admin/looks": self.handle_save_look,
+            "/api/admin/looks/delete": self.handle_delete_look,
             "/api/admin/players/import-ranking": self.handle_import_ranking,
         }
 

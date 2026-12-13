@@ -79,6 +79,8 @@ def create_default_data():
         "player_styles": {},
         # Admin-chosen emoji per player name, shown next to the name; display only.
         "player_icons": {},
+        # Looks made by Admins, on top of the built-in ones; display only.
+        "custom_looks": [],
         # Stars given by win/lose/play/off streaks; used by matches saved next.
         "streak_rules": copy.deepcopy(DEFAULT_STREAK_RULES),
     }
@@ -295,6 +297,11 @@ def load_data():
         loaded_data["player_styles"] = {}
     if not isinstance(loaded_data.get("player_icons"), dict):
         loaded_data["player_icons"] = {}
+    looks = loaded_data.get("custom_looks")
+    loaded_data["custom_looks"] = [
+        look for look in (looks if isinstance(looks, list) else [])
+        if isinstance(look, dict) and isinstance(look.get("id"), str)
+    ]
 
     try:
         loaded_data["streak_rules"] = normalize_streak_rules(

@@ -4,8 +4,10 @@ import os
 import threading
 
 from ..config import (
-    DATA_DIR, DATA_FILE, DRINK_DATA_FILE, LEGACY_DATA_FILE,
-    LEGACY_DRINK_DATA_FILE, MAX_MATCH_LOGS, TIER_POINTS,
+    DATA_DIR, DATA_FILE, DEFAULT_STREAK_RULES, DRINK_DATA_FILE,
+    LEGACY_DATA_FILE, LEGACY_DRINK_DATA_FILE, MAX_MATCH_LOGS,
+    STREAK_RULE_KEYS, STREAK_RULE_MAX_MATCHES, STREAK_RULE_MAX_STARS,
+    TIER_POINTS,
 )
 
 DATA_LOCK = threading.RLock()
@@ -75,7 +77,45 @@ def create_default_data():
         "next_match_id": 1,
         # Admin-chosen look per player name (e.g. "mythic", "rusty"); display only.
         "player_styles": {},
+        # Stars given by win/lose/play/off streaks; used by matches saved next.
+        "streak_rules": copy.deepcopy(DEFAULT_STREAK_RULES),
     }
+
+
+def normalize_streak_rules(value):
+    """Return a clean copy of streak rules, or raise ValueError."""
+    if not isinstance(value, dict):
+        raise ValueError("Streak rules must be a JSON object.")
+
+    rules = {}
+    for key in STREAK_RULE_KEYS:
+        rule = value.get(key)
+        if not isinstance(rule, dict):
+            raise ValueError(f"Missing the {key} streak rule.")
+
+        enabled = rule.get("enabled")
+        matches = rule.get("matches")
+        stars = rule.get("stars")
+
+        if not isinstance(enabled, bool):
+            raise ValueError(f"{key.title()} streak: 'enabled' must be true or false.")
+        if not is_plain_int(matches) or not 1 <= matches <= STREAK_RULE_MAX_MATCHES:
+            raise ValueError(
+                f"{key.title()} streak: matches must be 1 to {STREAK_RULE_MAX_MATCHES}."
+            )
+        if (
+            not is_plain_int(stars)
+            or stars == 0
+            or abs(stars) > STREAK_RULE_MAX_STARS
+        ):
+            raise ValueError(
+                f"{key.title()} streak: stars must be -{STREAK_RULE_MAX_STARS} "
+                f"to +{STREAK_RULE_MAX_STARS}, not 0."
+            )
+
+        rules[key] = {"enabled": enabled, "matches": matches, "stars": stars}
+
+    return rules
 
 
 def create_default_drink_shop():
@@ -251,6 +291,13 @@ def load_data():
 
     if not isinstance(loaded_data.get("player_styles"), dict):
         loaded_data["player_styles"] = {}
+
+    try:
+        loaded_data["streak_rules"] = normalize_streak_rules(
+            loaded_data.get("streak_rules")
+        )
+    except ValueError:
+        loaded_data["streak_rules"] = copy.deepcopy(DEFAULT_STREAK_RULES)
 
     required_lists = (
         "users",

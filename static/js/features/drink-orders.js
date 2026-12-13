@@ -405,8 +405,55 @@
     renameDrinkShopId = null;
     openDrinkShopMenuId = null;
     drinkMenuDraft = null;
+    const before = snapshotDrinkShopRail();
     renderApp();
+    animateDrinkShopRail(before);
     return true;
+  }
+
+  // Height of each shop card in the rail, before the page is rebuilt.
+  function snapshotDrinkShopRail() {
+    const grid = $(".drink-shop-grid.is-rail");
+    if (!grid) return null;
+    const heights = new Map();
+    $$(".drink-shop-card[data-shop-id]", grid).forEach(card => {
+      heights.set(card.dataset.shopId, card.getBoundingClientRect().height);
+    });
+    return heights;
+  }
+
+  // The page was rebuilt with the new shop selected. The newly selected card
+  // grows open (its image fading in) and the old one folds shut, by animating
+  // their height. Height is part of the layout, so the cards around them move
+  // along by themselves on every frame; they must not get a transform of
+  // their own, or they would move twice and snap into place at the end.
+  function animateDrinkShopRail(before) {
+    const grid = $(".drink-shop-grid.is-rail");
+    if (!before || !grid || !grid.animate) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const timing = { duration: 420, easing: "cubic-bezier(.33, 1, .68, 1)" };
+    // Measure every card first, then start the animations. Starting one
+    // pins that card to its old height at once; measuring the next card after
+    // that saw the rail too tall, with a scrollbar that made it 10px narrower,
+    // so the opening card aimed 5px short and jumped at the end.
+    const changes = $$(".drink-shop-card[data-shop-id]", grid).map(card => ({
+      card,
+      oldHeight: before.get(card.dataset.shopId),
+      height: card.getBoundingClientRect().height
+    })).filter(({ oldHeight, height }) => oldHeight !== undefined && Math.abs(oldHeight - height) > 1);
+    changes.forEach(({ card, oldHeight, height }) => {
+      // Clip while the height changes; the card is overflow: visible otherwise.
+      card.style.overflow = "hidden";
+      const reset = () => { card.style.overflow = ""; };
+      card.animate([{ height: `${oldHeight}px` }, { height: `${height}px` }], timing)
+        .finished.then(reset, reset);
+      if (card.classList.contains("active")) {
+        $(".drink-shop-card-media", card)?.animate([
+          { opacity: 0, transform: "scale(1.06)" },
+          { opacity: 1, transform: "none" }
+        ], timing);
+      }
+    });
   }
 
   function drinkShopCard(item, orders, canManage) {

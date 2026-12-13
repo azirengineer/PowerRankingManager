@@ -26,3 +26,17 @@ MATCH_STAR_CHANGES = {
     4: {1: 2, 2: 1, 3: -1, 4: -2},
 }
 MAX_MATCH_LOGS = 10
+
+# Stars a streak gives once it reaches `matches` in a row (negative = penalty).
+# Admin can change these; each saved match keeps the rules it was saved with.
+# Win and lose streaks give their stars once, on the match that reaches the
+# count; play and off streaks give them and restart from 0, so they repeat.
+STREAK_RULE_KEYS = ("win", "lose", "play", "off")
+STREAK_RULE_MAX_MATCHES = 20
+STREAK_RULE_MAX_STARS = 5
+DEFAULT_STREAK_RULES = {
+    "win": {"enabled": True, "matches": 3, "stars": 1},
+    "lose": {"enabled": False, "matches": 3, "stars": -1},
+    "play": {"enabled": True, "matches": 3, "stars": 1},
+    "off": {"enabled": True, "matches": 2, "stars": -1},
+}

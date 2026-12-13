@@ -250,6 +250,7 @@ class BaseHandler:
             "/api/admin/users": self.handle_create_user,
             "/api/admin/users/delete": self.handle_delete_user_request,
             "/api/matches": self.handle_add_match,
+            "/api/admin/streak-rules": self.handle_save_streak_rules,
             "/api/drink-shop": self.handle_save_drink_shop,
             "/api/admin/history/delete": self.handle_delete_history,
             "/api/admin/history/delete-match": self.handle_delete_match,

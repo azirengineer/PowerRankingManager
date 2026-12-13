@@ -192,6 +192,14 @@
           "User created successfully."
         );
 
+      } else if (form.id === "streak-rules-form") {
+        if (!roleIs("Admin")) throw new Error("Only Admin can change the streak rules.");
+        const rules = readStreakRulesForm(form);
+        const result = await request("/admin/streak-rules", { method: "POST", body: { rules } });
+        state.streak_rules = result.streak_rules;
+        showNotice("Streak rules saved. They apply to matches saved from now on.");
+        renderApp();
+
       } else if (form.id === "match-form") {
         const count = matchRankCount;
         const results = Array.from({ length: count }, (_, i) => ({ rank: i + 1, members: [] }));

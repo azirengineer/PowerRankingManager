@@ -49,3 +49,30 @@ class MatchRoutes:
                 "log": saved_log,
             },
         )
+
+    def handle_save_streak_rules(self, body):
+        """Change the streak rules used by matches saved from now on."""
+        user = self.require_roles("Admin")
+
+        if user is None:
+            return
+
+        try:
+            rules = normalize_streak_rules(
+                body.get("rules") if isinstance(body, dict) else None
+            )
+        except ValueError as exc:
+            self.send_error_json(HTTPStatus.BAD_REQUEST, str(exc))
+            return
+
+        with DATA_LOCK:
+            data["streak_rules"] = rules
+            save_data()
+
+        self.send_json(
+            HTTPStatus.OK,
+            {
+                "message": "Streak rules saved.",
+                "streak_rules": copy.deepcopy(rules),
+            },
+        )

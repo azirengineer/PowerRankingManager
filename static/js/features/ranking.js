@@ -478,6 +478,8 @@
   }
 
   function formatRankingChangeReason(event) {
+    // The server writes the reason with the rule the match used.
+    if (event.reason) return String(event.reason);
     if (event.category === "attendance_penalty") {
       return "Absent for 2 consecutive matches: -1 star";
     }
@@ -485,9 +487,9 @@
       return "Played 3 consecutive matches: +1 star";
     }
     if (event.category === "win_streak_reward") {
-      return String(event.reason || "Won 3 consecutive matches: +1 star");
+      return "Won 3 consecutive matches: +1 star";
     }
-    return String(event.reason || "");
+    return "";
   }
 
   function defaultExportFilename(dateValue) {
@@ -731,24 +733,51 @@
       closeRankingIoPop();
       return;
     }
-    requireWebCrypto();
+    // Encryption is optional: without it the file is plain JSON anyone can read.
+    // Web Crypto is only there on a secure page, so offer it only when present.
+    const canEncrypt = Boolean(window.crypto?.subtle);
     openRankingIoPop("export", `
       <div class="rk-pop-title">Export ranking</div>
-      ${secretInputMarkup("key", `Key (min ${RANKING_KEY_MIN_LENGTH} characters)`)}
-      ${secretInputMarkup("confirm", "Repeat key")}
+      <label class="rk-pop-check" ${canEncrypt ? "" : `title="Encryption needs https:// or http://localhost"`}>
+        <input type="checkbox" name="encrypt" ${canEncrypt ? "checked" : "disabled"}>
+        <span>Encrypt with a key</span>
+      </label>
+      <div class="rk-pop-keys" ${canEncrypt ? "" : "hidden"}>
+        ${secretInputMarkup("key", `Key (min ${RANKING_KEY_MIN_LENGTH} characters)`)}
+        ${secretInputMarkup("confirm", "Repeat key")}
+      </div>
+      <p class="rk-pop-note" ${canEncrypt ? "hidden" : ""}>Plain JSON: anyone with the file can read it.</p>
     `, async form => {
+      const encrypt = form.elements.encrypt.checked;
       const key = form.elements.key.value;
-      if (key.length < RANKING_KEY_MIN_LENGTH) {
-        throw new Error(`At least ${RANKING_KEY_MIN_LENGTH} characters.`);
+      if (encrypt) {
+        requireWebCrypto();
+        if (key.length < RANKING_KEY_MIN_LENGTH) {
+          throw new Error(`At least ${RANKING_KEY_MIN_LENGTH} characters.`);
+        }
+        if (form.elements.confirm.value !== key) throw new Error("Keys do not match.");
       }
-      if (form.elements.confirm.value !== key) throw new Error("Keys do not match.");
       const data = rankingExportData();
       const now = new Date();
       const pad = value => String(value).padStart(2, "0");
       const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-      downloadJson(await encryptRankingText(JSON.stringify(data), key), `ranking-${day}.encrypted.json`);
+      if (encrypt) {
+        downloadJson(await encryptRankingText(JSON.stringify(data), key), `ranking-${day}.encrypted.json`);
+      } else {
+        downloadJson(data, `ranking-${day}.json`);
+      }
       closeRankingIoPop();
-      showNotice(`Ranking exported (${data.players.length} players).`);
+      showNotice(`Ranking exported${encrypt ? "" : " without encryption"} (${data.players.length} players).`);
+    });
+    // Show the key fields only while encryption is on.
+    const pop = rankingIoPop?.element;
+    if (canEncrypt) pop?.elements.key.focus();
+    pop?.elements.encrypt.addEventListener("change", event => {
+      const on = event.target.checked;
+      $(".rk-pop-keys", pop).hidden = !on;
+      $(".rk-pop-note", pop).hidden = on;
+      $(".rk-pop-error", pop).hidden = true;
+      (on ? pop.elements.key : $("button[type='submit']", pop)).focus();
     });
   }
 
@@ -1056,7 +1085,7 @@
       : "";
   }
 
-  function rankingContent() {
+  function rankingTableContent() {
     const players = state.players || [];
     const bulk = rankingBulkEdit && roleIs("Admin");
     const tierCounts = [1, 2, 3, 4, 5].map(
@@ -1090,7 +1119,7 @@
             <div class="rk-seg" role="group" aria-label="Ranking data">
               ${roleIs("Admin") ? `
                 <button type="button" class="rk-seg-icon" data-action="export-ranking-data"
-                  title="Export ranking: tier, stars, streaks and looks, encrypted with your key (AES-256-CBC)"
+                  title="Export ranking: tier, stars, streaks and looks; optionally encrypted with your key (AES-256-CBC)"
                   aria-label="Export ranking">⬇</button>
                 <button type="button" class="rk-seg-icon" data-action="import-ranking-data"
                   title="Import a ranking file exported here" aria-label="Import ranking">⬆</button>
@@ -1158,3 +1187,190 @@
       </section>
     `;
   }
+
+  // ---- Ranking sub-tabs: the table, and the streak rules (stars per streak) ----
+
+  let rankingView = "table"; // "table" | "streaks"
+  // Where the active-tab pill was before a re-render, so it can flow on.
+  let rankingTabsPillFrom = null;
+  let rankingTabsPillMove = null;
+  let rankingTabsResize = null;
+
+  // Same as config.DEFAULT_STREAK_RULES on the server.
+  const DEFAULT_STREAK_RULES = {
+    win: { enabled: true, matches: 3, stars: 1 },
+    lose: { enabled: false, matches: 3, stars: -1 },
+    play: { enabled: true, matches: 3, stars: 1 },
+    off: { enabled: true, matches: 2, stars: -1 }
+  };
+  const STREAK_RULE_MAX_MATCHES = 20;
+  const STREAK_RULE_MAX_STARS = 5;
+  // key, icon, name, what moves the streak, whether it repeats after giving stars
+  const STREAK_RULE_INFO = [
+    ["win", "🔥", "Win streak", "Rank 1: +1 · other ranks: reset.", false],
+    ["lose", "🥀", "Lose streak", "Last place: +1 · other ranks: reset.", false],
+    ["play", "⚽", "Play streak", "Played: +1 · missed: reset.", true],
+    ["off", "💤", "Off streak", "Missed: +1 · played: reset.", true]
+  ];
+
+  // Rules used by the next saved match.
+  function currentStreakRules() {
+    const saved = state?.streak_rules || {};
+    return Object.fromEntries(Object.keys(DEFAULT_STREAK_RULES).map(key => [
+      key, { ...DEFAULT_STREAK_RULES[key], ...(saved[key] || {}) }
+    ]));
+  }
+
+  function streakStarsText(stars) {
+    return `${stars > 0 ? "+" : "−"}${Math.abs(stars)}★`;
+  }
+
+  // Short text for one rule, e.g. "3 in a row: +1★" or "No stars".
+  function streakRuleSummary(key, rules = currentStreakRules()) {
+    const rule = rules[key];
+    if (!rule?.enabled) return "No stars";
+    const repeats = STREAK_RULE_INFO.find(([id]) => id === key)?.[4];
+    return `${rule.matches} in a row: ${streakStarsText(rule.stars)}${repeats ? ", then restarts" : ""}`;
+  }
+
+  function rankingContent() {
+    if (!["table", "streaks"].includes(rankingView)) rankingView = "table";
+    const tabs = [["table", "Current ranking"], ["streaks", "Streak rules"]];
+    return `
+      <nav class="drink-tabs rk-tabs" role="tablist" aria-label="Ranking sections">
+        <span class="rk-tabs-pill" aria-hidden="true"></span>
+        ${tabs.map(([id, label]) => `
+          <button type="button" role="tab" class="drink-tab ${rankingView === id ? "active" : ""}"
+            aria-selected="${rankingView === id}" data-action="set-ranking-view" data-view="${id}">
+            <span>${label}</span>
+          </button>
+        `).join("")}
+      </nav>
+      <div class="rk-view">
+        ${rankingView === "streaks" ? streakRulesContent() : rankingTableContent()}
+      </div>
+    `;
+  }
+
+  // Remember the active tab's place before the view changes.
+  function rememberRankingTabsPill() {
+    const active = $(".rk-tabs .drink-tab.active");
+    rankingTabsPillFrom = active ? [active.offsetLeft, active.offsetLeft + active.offsetWidth] : null;
+  }
+
+  // Gooey sliding indicator under the active ranking sub-tab.
+  function positionRankingTabsPill() {
+    const nav = $(".rk-tabs");
+    const pill = $(".rk-tabs-pill", nav || document);
+    const button = $(".drink-tab.active", nav || document);
+    const from = rankingTabsPillFrom;
+    rankingTabsPillFrom = null;
+    rankingTabsResize?.disconnect();
+    rankingTabsPillMove?.cancel();
+    if (!nav || !pill || !button || !button.offsetWidth) return;
+    nav.classList.add("has-pill");
+    // A label is light while the pill's body (not the thin neck) covers its
+    // middle: the old tab stays light until the pill drains out of it, the
+    // new one turns light once the pill reaches it.
+    const tabs = $$(".drink-tab", nav);
+    const onFrame = (lobeA, lobeB) => tabs.forEach(tab => {
+      const middle = tab.offsetLeft + tab.offsetWidth / 2;
+      const covered = [lobeA, lobeB].some(([left, right]) => left <= middle && middle <= right);
+      tab.classList.toggle("pill-here", covered);
+    });
+    rankingTabsPillMove = moveGooeyPill(pill, button, { animate: Boolean(from), from, onFrame });
+    // The new view comes in from the side the pill is flowing to.
+    if (from) playGooeyViewIn($(".rk-view"), button.offsetLeft > from[0] ? 1 : -1);
+    // Tabs stretch with the window: keep the pill on its tab.
+    if (window.ResizeObserver) {
+      let first = true;
+      rankingTabsResize = new ResizeObserver(() => {
+        if (first) { first = false; return; }
+        rankingTabsPillMove?.cancel();
+        rankingTabsPillMove = moveGooeyPill(pill, button, { animate: false, onFrame });
+      });
+      rankingTabsResize.observe(nav);
+    }
+  }
+
+  function streakRulesContent(rules = currentStreakRules()) {
+    const canEdit = roleIs("Admin");
+    const off = canEdit ? "" : "disabled";
+    return `
+      <section class="panel">
+        <div class="toolbar">
+          <h2>Streak rules</h2>
+        </div>
+        <p class="muted small sr-note">
+          Choose which streaks add or remove stars, and after how many matches in a row.
+          Streaks keep counting either way. Changes apply to matches saved from now on;
+          matches already saved keep the rules they were saved with.
+          ${canEdit ? "" : "<br>Only Admin can change these rules."}
+        </p>
+        <form id="streak-rules-form" class="sr-grid">
+          ${STREAK_RULE_INFO.map(([key, icon, label, how, repeats]) => {
+            const rule = rules[key];
+            return `
+              <fieldset class="sr-card ${rule.enabled ? "" : "is-off"}" data-streak="${key}">
+                <legend class="sr-head">
+                  <span class="sr-icon" aria-hidden="true">${icon}</span>
+                  <strong>${label}</strong>
+                </legend>
+                <label class="sr-switch-row">
+                  <input type="checkbox" name="${key}_enabled" ${rule.enabled ? "checked" : ""} ${off}>
+                  <span>Changes stars</span>
+                </label>
+                <p class="muted small sr-how">${how}</p>
+                <div class="sr-fields">
+                  <label class="sr-field">
+                    <span>After</span>
+                    <input type="number" name="${key}_matches" min="1" max="${STREAK_RULE_MAX_MATCHES}" step="1"
+                      value="${rule.matches}" required ${off} aria-label="${label}: matches in a row">
+                    <span>matches in a row</span>
+                  </label>
+                  <div class="sr-field">
+                    <div class="sr-sign" role="radiogroup" aria-label="${label}: add or remove stars">
+                      <label><input type="radio" name="${key}_sign" value="1" ${rule.stars > 0 ? "checked" : ""} ${off}><span>+ Add</span></label>
+                      <label><input type="radio" name="${key}_sign" value="-1" ${rule.stars < 0 ? "checked" : ""} ${off}><span>− Remove</span></label>
+                    </div>
+                    <input type="number" name="${key}_stars" min="1" max="${STREAK_RULE_MAX_STARS}" step="1"
+                      value="${Math.abs(rule.stars)}" required ${off} aria-label="${label}: number of stars">
+                    <span>★</span>
+                  </div>
+                </div>
+                <p class="small sr-summary">${repeats
+                  ? "Gives its stars each time it reaches the count, then starts again from 0."
+                  : "Gives its stars once, on the match that reaches the count; it keeps counting after."}</p>
+              </fieldset>
+            `;
+          }).join("")}
+          ${canEdit ? `
+            <div class="sr-actions">
+              <button type="button" data-action="streak-rules-defaults"
+                title="Fill in the original rules (not saved until you press Save)">Use defaults</button>
+              <button type="submit" class="primary">Save rules</button>
+            </div>
+          ` : ""}
+        </form>
+      </section>
+    `;
+  }
+
+  // Read the rules form; throws a readable error on a bad value.
+  function readStreakRulesForm(form) {
+    const rules = {};
+    for (const [key, , label] of STREAK_RULE_INFO) {
+      const matches = Number(form.elements[`${key}_matches`].value);
+      const stars = Number(form.elements[`${key}_stars`].value);
+      const sign = Number(form.elements[`${key}_sign`].value) < 0 ? -1 : 1;
+      if (!Number.isInteger(matches) || matches < 1 || matches > STREAK_RULE_MAX_MATCHES) {
+        throw new Error(`${label}: matches must be a whole number from 1 to ${STREAK_RULE_MAX_MATCHES}.`);
+      }
+      if (!Number.isInteger(stars) || stars < 1 || stars > STREAK_RULE_MAX_STARS) {
+        throw new Error(`${label}: stars must be a whole number from 1 to ${STREAK_RULE_MAX_STARS}.`);
+      }
+      rules[key] = { enabled: form.elements[`${key}_enabled`].checked, matches, stars: sign * stars };
+    }
+    return rules;
+  }
+

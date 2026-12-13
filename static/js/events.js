@@ -46,7 +46,10 @@
     setupPasswordToggles();
 
     if (activeTab === "matches") buildTeamFields();
-    if (activeTab === "ranking") updateExportPreview();
+    if (activeTab === "ranking") {
+      updateExportPreview();
+      positionRankingTabsPill();
+    }
     if (activeTab === "random-teams") {
       renderRandomTeamOption(randomTeamOption);
       updateRandomTeamSelection();

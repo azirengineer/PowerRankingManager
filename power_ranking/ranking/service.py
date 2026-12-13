@@ -2,7 +2,9 @@ import copy
 import threading
 from datetime import datetime
 
-from ..config import MATCH_STAR_CHANGES, MAX_MATCH_LOGS, TIER_POINTS
+from ..config import (
+    DEFAULT_STREAK_RULES, MATCH_STAR_CHANGES, MAX_MATCH_LOGS, TIER_POINTS,
+)
 from ..auth.service import (
     bootstrap_required,
     get_current_user,
@@ -10,7 +12,7 @@ from ..auth.service import (
 )
 from ..storage.repository import (
     DATA_LOCK, create_player_state, data, drink_shop, is_plain_int,
-    prune_deleted_players, save_data,
+    normalize_streak_rules, prune_deleted_players, save_data,
 )
 
 def transition_stars(player, delta):
@@ -101,6 +103,49 @@ def match_streak_flags(record):
     flags = record.get("streaks") if isinstance(record, dict) else None
     flags = flags if isinstance(flags, dict) else {}
     return {key: flags.get(key, True) is not False for key in MATCH_STREAK_KEYS}
+
+
+def match_streak_rules(record):
+    """Streak rules a match was saved with; older records use the defaults."""
+    try:
+        return normalize_streak_rules(record.get("streak_rules"))
+    except (AttributeError, ValueError):
+        return copy.deepcopy(DEFAULT_STREAK_RULES)
+
+
+# Same wording as before the rules could be changed, e.g.
+# "Won 3 consecutive matches: +1 star".
+STREAK_REASON_TEXT = {
+    "win": "Won {n} consecutive {matches}",
+    "lose": "Finished last in {n} consecutive {matches}",
+    "play": "Played {n} consecutive {matches}",
+    "off": "Absent for {n} consecutive {matches}",
+}
+
+# Log categories kept from before the rules could be changed.
+STREAK_CATEGORIES = {
+    ("win", True): ("win_streak_reward", "Win streak reward"),
+    ("win", False): ("win_streak_penalty", "Win streak penalty"),
+    ("lose", True): ("lose_streak_reward", "Lose streak reward"),
+    ("lose", False): ("lose_streak_penalty", "Lose streak penalty"),
+    ("play", True): ("attendance_reward", "Attendance reward"),
+    ("play", False): ("attendance_penalty", "Attendance penalty"),
+    ("off", True): ("attendance_reward", "Attendance reward"),
+    ("off", False): ("attendance_penalty", "Attendance penalty"),
+}
+
+
+def streak_reason(key, rule):
+    stars = rule["stars"]
+    unit = "star" if abs(stars) == 1 else "stars"
+    sign = "+" if stars > 0 else "-"
+    return (
+        STREAK_REASON_TEXT[key].format(
+            n=rule["matches"],
+            matches="match" if rule["matches"] == 1 else "matches",
+        )
+        + f": {sign}{abs(stars)} {unit}"
+    )
 
 
 def validate_match_record(body):
@@ -195,6 +240,8 @@ def validate_match_record(body):
         "team_count": team_count,
         "results": normalized_results,
         "streaks": {key: streaks.get(key, True) for key in MATCH_STREAK_KEYS},
+        # Later rule changes must not change what this match did.
+        "streak_rules": copy.deepcopy(data["streak_rules"]),
     }
 
 
@@ -277,12 +324,19 @@ def apply_match_record(players, record, log_events=None):
             })
 
     # Track streak rewards and penalties separately.
-    streak_adjustments = {}
-    streak_reasons = {}
+    streak_triggers = {}
     counts = match_streak_flags(record)
+    rules = match_streak_rules(record)
+
+    def reached(key, value, repeat):
+        rule = rules[key]
+        if not (counts[key] and rule["enabled"]):
+            return False
+        return value >= rule["matches"] if repeat else value == rule["matches"]
 
     for name, player in players.items():
         rank = rank_by_player.get(name)
+        triggered = []
 
         if rank is None:
             if counts["win"]:
@@ -295,49 +349,43 @@ def apply_match_record(players, record, log_events=None):
             if counts["off"]:
                 player["off_streak"] += 1
 
-                if player["off_streak"] >= 2:
-                    streak_adjustments[name] = -1
-                    streak_reasons[name] = (
-                        "Absent for 2 consecutive matches: -1 star"
-                    )
+                # Off streak restarts after its reward or penalty.
+                if reached("off", player["off_streak"], True):
+                    triggered.append("off")
                     player["off_streak"] = 0
 
-            continue
+        else:
+            if counts["off"]:
+                player["off_streak"] = 0
+            if counts["play"]:
+                player["play_streak"] += 1
 
-        if counts["off"]:
-            player["off_streak"] = 0
-        if counts["play"]:
-            player["play_streak"] += 1
+            if counts["win"]:
+                if rank == 1:
+                    player["win_streak"] += 1
+                else:
+                    player["win_streak"] = 0
 
-        if counts["win"]:
-            if rank == 1:
-                player["win_streak"] += 1
-            else:
-                player["win_streak"] = 0
+            # Losing streak: consecutive matches finished in last place.
+            if counts["lose"]:
+                if rank == team_count:
+                    player["lose_streak"] = player.get("lose_streak", 0) + 1
+                else:
+                    player["lose_streak"] = 0
 
-        # Losing streak: consecutive matches finished in last place.
-        # Tracked for display only; it does not change stars.
-        if counts["lose"]:
-            if rank == team_count:
-                player["lose_streak"] = player.get("lose_streak", 0) + 1
-            else:
-                player["lose_streak"] = 0
+            # Win and lose streaks keep counting after they give stars once.
+            if reached("win", player["win_streak"], False):
+                triggered.append("win")
+            if reached("lose", player.get("lose_streak", 0), False):
+                triggered.append("lose")
 
-        adjustment = 0
-        reasons = []
+            # Play streak restarts after its reward or penalty.
+            if reached("play", player["play_streak"], True):
+                triggered.append("play")
+                player["play_streak"] = 0
 
-        if counts["win"] and player["win_streak"] == 3:
-            adjustment += 1
-            reasons.append("Won 3 consecutive matches: +1 star")
-
-        if counts["play"] and player["play_streak"] >= 3:
-            adjustment += 1
-            reasons.append("Played 3 consecutive matches: +1 star")
-            player["play_streak"] = 0
-
-        if adjustment:
-            streak_adjustments[name] = adjustment
-            streak_reasons[name] = "; ".join(reasons)
+        if triggered:
+            streak_triggers[name] = triggered
 
     # Snapshot after match results but before streak adjustments.
     before_streaks = {
@@ -346,7 +394,11 @@ def apply_match_record(players, record, log_events=None):
     }
 
     # Apply streak changes after match results.
-    for name, adjustment in streak_adjustments.items():
+    for name, triggered in streak_triggers.items():
+        adjustment = sum(rules[key]["stars"] for key in triggered)
+        if not adjustment:
+            continue
+
         transition_stars(players[name], adjustment)
 
         before = before_streaks[name]
@@ -354,22 +406,20 @@ def apply_match_record(players, record, log_events=None):
 
         change = describe_ranking_change(before, after)
 
-        if adjustment > 0:
-            if "Won 3 consecutive matches: +1 star" in streak_reasons[name]:
-                category = "win_streak_reward"
-                label = "Win streak reward"
-            else:
-                category = "attendance_reward"
-                label = "Attendance reward"
-        else:
-            category = "attendance_penalty"
-            label = "Attendance penalty"
+        # Name the event after the first streak pulling the same way as the total.
+        main_key = next(
+            key for key in triggered
+            if (rules[key]["stars"] > 0) == (adjustment > 0)
+        )
+        category, label = STREAK_CATEGORIES[(main_key, adjustment > 0)]
 
         log_events.append({
             "player": name,
             "category": category,
             "adjustment": adjustment,
-            "reason": streak_reasons.get(name, label),
+            "reason": "; ".join(
+                streak_reason(key, rules[key]) for key in triggered
+            ),
             "label": label,
             **change,
         })
@@ -615,6 +665,7 @@ def build_state(handler):
         ),
         "players": player_rows(),
         "match_history": copy.deepcopy(data["match_history"]),
+        "streak_rules": copy.deepcopy(data["streak_rules"]),
     }
 
     if current_user:

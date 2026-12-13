@@ -755,6 +755,72 @@
     .toolbar h2 { margin: 0; }
 
     .drink-tabs-header { padding-bottom: 14px; }
+
+    /* Ranking sub-tabs and the streak rules cards. */
+    .rk-tabs { position: relative; margin-bottom: 14px; }
+    /* Content of the tab the gooey pill moves to: slides in from the side the
+       pill flows toward, overshoots a little and settles, in time with the
+       pill. --gooey-dir is 1 (moving right) or -1 (moving left). */
+    @keyframes gooey-view-in {
+      0% { opacity: 0; transform: translateX(calc(var(--gooey-dir, 1) * 32px)) scaleX(.98); }
+      55% { opacity: 1; transform: translateX(calc(var(--gooey-dir, 1) * -4px)) scaleX(1.004); }
+      100% { opacity: 1; transform: none; }
+    }
+    .gooey-view-in, .rm-pane.gooey-view-in {
+      animation: gooey-view-in .62s cubic-bezier(.3, 1.2, .5, 1) .08s both;
+      transform-origin: calc(50% - var(--gooey-dir, 1) * 50%) 50%;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .gooey-view-in, .rm-pane.gooey-view-in { animation: none; }
+    }
+    /* Gooey sliding indicator: a filled accent pill drawn behind the tab labels. */
+    .rk-tabs-pill { position: absolute; z-index: 0; top: 0; left: 0; width: 0; height: 0; pointer-events: none; }
+    .rk-tabs-pill svg { display: block; width: 100%; height: 100%; overflow: visible; }
+    .rk-tabs-pill path { fill: var(--accent); stroke: var(--accent); stroke-width: 1; vector-effect: non-scaling-stroke; }
+    .rk-tabs:not(.has-pill) .rk-tabs-pill { display: none; }
+    :root .rk-tabs button.drink-tab { position: relative; z-index: 1; }
+    :root .rk-tabs.has-pill button.drink-tab.active { background: transparent; border-color: transparent; color: var(--text); }
+    /* Light label only while the pill is under it, old tab or new. */
+    :root .rk-tabs.has-pill button.drink-tab.pill-here,
+    :root .rk-tabs.has-pill button.drink-tab.pill-here:hover { background: transparent; color: var(--on-accent); }
+    .sr-note { margin: 0 0 14px; }
+    .sr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+    /* Each card's four rows (switch, how it counts, fields, summary) are rows
+       of the shared grid (subgrid), so the same row lines up across cards
+       even when one card's text wraps to more lines. */
+    .sr-card {
+      display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 8px;
+      align-items: start; min-width: 0;
+      margin: 0; padding: 12px 14px;
+      border: 1px solid var(--line); border-radius: 12px;
+      background: var(--card);
+      transition: opacity .15s;
+    }
+    .sr-card.is-off .sr-fields, .sr-card.is-off .sr-summary { opacity: .45; }
+    .sr-head { display: inline-flex; align-items: center; gap: 8px; padding: 0 4px; font-size: 15px; }
+    .sr-icon { font-size: 18px; }
+    .sr-switch-row { display: inline-flex; align-items: center; gap: 8px; font-weight: 650; cursor: pointer; }
+    .sr-switch-row input { width: auto; margin: 0; }
+    .sr-how, .sr-summary { margin: 0; }
+    .sr-summary { color: var(--muted); }
+    .sr-fields { display: grid; gap: 8px; }
+    .sr-field { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+    :root .sr-field input[type="number"] { width: 64px; min-height: 0; height: 32px; padding: 0 6px; text-align: center; }
+    .sr-sign { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: var(--field); }
+    /* The hidden radio must stay inside its label: the global input rule sets
+       width: 100%, which on an absolute input measures against a far-off
+       ancestor and pushed the page wider than the window. */
+    .sr-sign label { position: relative; cursor: pointer; }
+    .sr-sign input {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      margin: 0; padding: 0; border: 0; opacity: 0; pointer-events: none;
+    }
+    .sr-sign span { display: inline-block; padding: 5px 10px; border-radius: 7px; font-weight: 700; font-size: 12.5px; color: var(--muted); }
+    .sr-sign input:checked + span { background: var(--accent); color: var(--on-accent); }
+    .sr-sign input[value="-1"]:checked + span { background: var(--danger); color: #fff; }
+    .sr-sign input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .sr-sign input:disabled + span { cursor: default; }
+    .sr-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
     .drink-tabs-top {
       display: flex;
       justify-content: space-between;
@@ -3596,6 +3662,7 @@
       font-size: 12.5px;
       cursor: grab;
     }
+    .rm-row:not([data-tier="1"]) { border-left-color: var(--accent); }
     .rm-row.is-new { animation: rm-in .35s cubic-bezier(.2, .9, .3, 1.3); }
     @keyframes rm-in { from { opacity: 0; transform: translateY(-10px) scale(.92); } }
     .rm-row-name { font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3705,10 +3772,12 @@
     .rt-layout {
       /* One hue (the theme accent) in darker/lighter shades; only Tier 1 is gold. */
       --rt-gold: #f59e0b;
+      /* Every team uses the same accent colour: no lighter/darker shades
+         telling the teams apart (their names do that). */
       --team-c0: var(--accent);
-      --team-c1: color-mix(in srgb, var(--accent) 78%, var(--card));
-      --team-c2: color-mix(in srgb, var(--accent) 58%, var(--card));
-      --team-c3: color-mix(in srgb, var(--accent) 40%, var(--card));
+      --team-c1: var(--accent);
+      --team-c2: var(--accent);
+      --team-c3: var(--accent);
       /* Tier 1 is gold; every other tier uses the same accent colour. */
       --tier-1: var(--rt-gold);
       --tier-2: var(--accent);
@@ -3965,10 +4034,11 @@
     }
     .rt-team-meta { flex: none; color: var(--muted); font-size: 11px; }
     .rt-team-meta strong { color: var(--team-color); font-size: 13px; }
-    .rt-members { display: grid; gap: 2px; margin: 0; padding: 5px; list-style: none; }
+    /* Room between chips so their glows and borders don't run together. */
+    .rt-members { display: grid; gap: 5px; margin: 0; padding: 7px; list-style: none; }
     .rt-member {
       display: flex; align-items: center; gap: 5px;
-      padding: 2px 6px;
+      padding: 4px 8px;
       border: 1px solid var(--line);
       border-left: 3px solid var(--tier-color, var(--line));
       border-radius: 6px;
@@ -4130,11 +4200,13 @@
     :root:root .rm-chip[data-pstyle="diamond"],
     :root:root .rm-row[data-pstyle="diamond"],
     .pstyle-sample[data-pstyle="diamond"] { position: relative; overflow: hidden; }
-    :root:root .rt-member[data-pstyle="diamond"]::after,
-    :root:root .rt-tier[data-tier] .rt-chip[data-pstyle="diamond"]:has(input:checked)::after,
-    :root:root .rm-chip[data-pstyle="diamond"]::after,
-    :root:root .rm-row[data-pstyle="diamond"]::after,
-    .pstyle-sample[data-pstyle="diamond"]::after {
+    /* The sparkle uses ::before: ::after is the Tier 1 shine sweep, and
+       sharing it made a Tier 1 diamond player lose the shine. */
+    :root:root .rt-member[data-pstyle="diamond"]::before,
+    :root:root .rt-tier[data-tier] .rt-chip[data-pstyle="diamond"]:has(input:checked)::before,
+    :root:root .rm-chip[data-pstyle="diamond"]::before,
+    :root:root .rm-row[data-pstyle="diamond"]::before,
+    .pstyle-sample[data-pstyle="diamond"]::before {
       content: "✦";
       position: absolute; top: 0; right: 4px; inset-inline-start: auto;
       width: auto; transform: none; background: none;
@@ -4199,7 +4271,7 @@
       background: var(--card); font-size: 12px; font-weight: 700;
     }
     @media (prefers-reduced-motion: reduce) {
-      [data-pstyle], [data-pstyle] *, [data-pstyle]::after { animation: none !important; }
+      [data-pstyle], [data-pstyle] *, [data-pstyle]::before, [data-pstyle]::after { animation: none !important; }
     }
 
     /* Masked key field (encrypted ranking files) without password-manager prompts. */
@@ -4274,7 +4346,11 @@
       font-size: 12px; color: var(--muted);
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
-    :root:root .rk-pop input { height: 34px; font-size: 13px; }
+    /* Text fields only: the checkbox keeps the app's own 22px checkbox style. */
+    :root:root .rk-pop input:not([type="checkbox"]) { height: 34px; font-size: 13px; }
+    .rk-pop-check { display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer; }
+    .rk-pop-note { margin: 0; color: var(--muted); font-size: 11.5px; }
+    .rk-pop-keys:not([hidden]) { display: grid; gap: 8px; }
     .rk-pop-error { margin: 0; font-size: 12px; color: var(--danger); }
     .rk-pop-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 2px; }
     :root:root .rk-pop-actions button { padding: 6px 12px; font-size: 12px; }
@@ -4926,3 +5002,129 @@
 
     }${count === 0 ? "☆" : ""}</span>`;
   }
+
+  // ---- Gooey pill: a sliding active indicator that flows like a liquid ----
+  // Moving to another button, a drop flows out of the old button's shape,
+  // joined to it by a thin neck that hugs the corners of both buttons, then
+  // the old part drains into the new button. Used by the Matches steps and
+  // the Ranking sub-tabs.
+
+  // Outline from x=left to x=right, inset half a pixel so a 1px stroke stays
+  // sharp; when the two lobes are apart they are joined by a neck whose
+  // top/bottom dip by `depth`. `corner` is the buttons' corner radius
+  // (height / 2 for round-ended buttons).
+  function gooeyPillPath(lobeA, lobeB, height, depth, corner = height / 2) {
+    const r = Math.min(corner, height / 2);
+    const top = 0.5;
+    const bottom = height - 0.5;
+    const radius = Math.max(Math.min(r, (height - 1) / 2), 0.5);
+    const left = lobeA[0];
+    const right = lobeB[1];
+    const L = left + 0.5;
+    const R = right - 0.5;
+    const rightEnd = [
+      `A ${radius} ${radius} 0 0 1 ${R} ${top + radius}`,
+      `L ${R} ${bottom - radius}`,
+      `A ${radius} ${radius} 0 0 1 ${R - radius} ${bottom}`
+    ];
+    const leftEnd = [
+      `A ${radius} ${radius} 0 0 1 ${L} ${bottom - radius}`,
+      `L ${L} ${top + radius}`,
+      `A ${radius} ${radius} 0 0 1 ${L + radius} ${top}`
+    ];
+    if (lobeA[1] >= lobeB[0] || depth <= 0) {
+      return [
+        `M ${L + radius} ${top}`, `L ${R - radius} ${top}`, ...rightEnd,
+        `L ${L + radius} ${bottom}`, ...leftEnd, "Z"
+      ].join(" ");
+    }
+    const x2 = lobeA[1];
+    const x3 = lobeB[0];
+    const mid = (x2 + x3) / 2;
+    const dipTop = top + depth;
+    const dipBottom = bottom - depth;
+    return [
+      `M ${L + radius} ${top}`,
+      `L ${Math.max(left + r, x2 - r)} ${top}`,
+      `C ${x2 - r * 0.45} ${top} ${x2 - r * 0.1} ${dipTop} ${mid} ${dipTop}`,
+      `C ${x3 + r * 0.1} ${dipTop} ${x3 + r * 0.45} ${top} ${Math.min(right - r, x3 + r)} ${top}`,
+      `L ${R - radius} ${top}`,
+      ...rightEnd,
+      `L ${Math.min(right - r, x3 + r)} ${bottom}`,
+      `C ${x3 + r * 0.45} ${bottom} ${x3 + r * 0.1} ${dipBottom} ${mid} ${dipBottom}`,
+      `C ${x2 - r * 0.1} ${dipBottom} ${x2 - r * 0.45} ${bottom} ${Math.max(left + r, x2 - r)} ${bottom}`,
+      `L ${L + radius} ${bottom}`,
+      ...leftEnd, "Z"
+    ].join(" ");
+  }
+
+  function drawGooeyPill(pill, lobeA, lobeB, height, depth, corner) {
+    const left = lobeA[0];
+    const width = Math.max(lobeB[1] - left, height);
+    pill.style.left = `${left}px`;
+    pill.style.width = `${width}px`;
+    pill.style.height = `${height}px`;
+    const shift = value => value - left;
+    const svg = pill.querySelector("svg");
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    svg.querySelector("path").setAttribute("d", gooeyPillPath(
+      [shift(lobeA[0]), shift(lobeA[1])], [shift(lobeB[0]), shift(lobeB[1])], height, depth, corner
+    ));
+  }
+
+  // Place `pill` (absolutely positioned in the buttons' container) on
+  // `button`, flowing from where it was, or from `from` = [left, right] when
+  // the pill was just rendered. Returns a handle whose cancel() stops it.
+  // Play the entrance of the view a gooey pill moved to (dir 1 = right, -1 = left).
+  function playGooeyViewIn(el, dir) {
+    if (!el || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    el.style.setProperty("--gooey-dir", dir < 0 ? "-1" : "1");
+    el.classList.remove("gooey-view-in");
+    void el.offsetWidth; // restart the animation
+    // The class stays after the animation: taking it off would hand the
+    // element back to its own entrance animation (e.g. .rm-pane), replaying it.
+    el.classList.add("gooey-view-in");
+  }
+
+  // onFrame(lobeA, lobeB) gets the two ends' [left, right] on every frame.
+  function moveGooeyPill(pill, button, { animate = true, from = null, onDone = null, onFrame = null } = {}) {
+    if (!pill.querySelector("svg")) pill.innerHTML = "<svg><path></path></svg>";
+    const height = button.offsetHeight;
+    const corner = parseFloat(getComputedStyle(button).borderTopLeftRadius) || height / 2;
+    pill.style.top = `${button.offsetTop}px`;
+    const to = [button.offsetLeft, button.offsetLeft + button.offsetWidth];
+    const start = from || (pill.style.width ? [pill.offsetLeft, pill.offsetLeft + pill.offsetWidth] : null);
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (!animate || reduce || !start || (start[0] === to[0] && start[1] === to[1])) {
+      drawGooeyPill(pill, to, to, height, 0, corner);
+      onFrame?.(to, to);
+      onDone?.();
+      return { cancel() {} };
+    }
+    const movingRight = to[0] > start[0];
+    // The two buttons, left one first.
+    const [leftButton, rightButton] = movingRight ? [start, to] : [to, start];
+    const duration = 620;
+    const maxDepth = height * 0.3;
+    const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+    const startTime = performance.now();
+    let frameId = null;
+    onFrame?.(start, start);
+    const frame = now => {
+      const t = Math.min(1, (now - startTime) / duration);
+      const lead = ease(Math.min(1, t / 0.6));
+      const trail = ease(Math.max(0, (t - 0.35) / 0.65));
+      const left = movingRight ? start[0] + (to[0] - start[0]) * trail : start[0] + (to[0] - start[0]) * lead;
+      const right = movingRight ? start[1] + (to[1] - start[1]) * lead : start[1] + (to[1] - start[1]) * trail;
+      // Each lobe keeps the shape of its button and is never thinner than its height.
+      const lobeA = [left, Math.min(right, Math.max(leftButton[1], left + height))];
+      const lobeB = [Math.max(left, Math.min(rightButton[0], right - height)), right];
+      drawGooeyPill(pill, lobeA, lobeB, height, t < 1 ? maxDepth : 0, corner);
+      onFrame?.(lobeA, lobeB);
+      if (t < 1) frameId = requestAnimationFrame(frame);
+      else onDone?.();
+    };
+    frameId = requestAnimationFrame(frame);
+    return { cancel: () => cancelAnimationFrame(frameId) };
+  }
+

@@ -95,6 +95,25 @@
       if (action === "copy-ranking-preview") {
         await copyRankingPreviewMarkdown();
 
+      } else if (action === "set-ranking-view") {
+        if (rankingView === button.dataset.view) return;
+        if (rankingBulkEdit && rankingBulkChangedNames().length
+          && !await appConfirm("Discard the unsaved changes?", { confirmText: "Discard" })) return;
+        if (rankingBulkEdit) setRankingBulkEdit(false);
+        rememberRankingTabsPill();
+        rankingView = button.dataset.view;
+        renderApp();
+
+      } else if (action === "streak-rules-defaults") {
+        const form = $("#streak-rules-form");
+        if (!form) return;
+        form.outerHTML = $(".sr-grid", (() => {
+          const box = document.createElement("div");
+          box.innerHTML = streakRulesContent(DEFAULT_STREAK_RULES);
+          return box;
+        })()).outerHTML;
+        showNotice("Defaults filled in. Press Save rules to use them.");
+
       } else if (action === "ranking-bulk-toggle") {
         if (!roleIs("Admin")) throw new Error("Only Admin can edit players.");
         if (rankingBulkEdit && rankingBulkChangedNames().length

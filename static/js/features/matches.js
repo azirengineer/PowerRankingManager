@@ -42,6 +42,7 @@
   // What saving would do to one player (rank = null for an absent player).
   function matchPreview(player, rank) {
     const counts = matchStreakCounts();
+    const rules = currentStreakRules();
     let result = { tier: Number(player.tier), stars: Number(player.stars) };
     const notes = [];
     let delta = 0;
@@ -49,13 +50,22 @@
     if (rank) {
       delta = MATCH_STAR_CHANGES_CLIENT[matchRankCount][rank] || 0;
       result = transitionStarsClient(result.tier, result.stars, delta);
-      const winStreak = counts.win ? (rank === 1 ? (Number(player.win_streak) || 0) + 1 : 0) : Number(player.win_streak) || 0;
-      const playStreak = counts.play ? (Number(player.play_streak) || 0) + 1 : Number(player.play_streak) || 0;
-      if (counts.win && winStreak === 3) { bonus += 1; notes.push("🔥 3 wins +1★"); }
-      if (counts.play && playStreak >= 3) { bonus += 1; notes.push("⚽ 3 played +1★"); }
-    } else if (counts.off && (Number(player.off_streak) || 0) + 1 >= 2) {
-      bonus = -1;
-      notes.push("💤 2nd absence −1★");
+      const winStreak = rank === 1 ? (Number(player.win_streak) || 0) + 1 : 0;
+      const loseStreak = rank === matchRankCount ? (Number(player.lose_streak) || 0) + 1 : 0;
+      const playStreak = (Number(player.play_streak) || 0) + 1;
+      // Same as the server: win/lose give stars once at the count, play repeats.
+      if (counts.win && rules.win.enabled && winStreak === rules.win.matches) {
+        bonus += rules.win.stars; notes.push(`🔥 ${winStreak} wins ${streakStarsText(rules.win.stars)}`);
+      }
+      if (counts.lose && rules.lose.enabled && loseStreak === rules.lose.matches) {
+        bonus += rules.lose.stars; notes.push(`🥀 ${loseStreak} last ${streakStarsText(rules.lose.stars)}`);
+      }
+      if (counts.play && rules.play.enabled && playStreak >= rules.play.matches) {
+        bonus += rules.play.stars; notes.push(`⚽ ${rules.play.matches} played ${streakStarsText(rules.play.stars)}`);
+      }
+    } else if (counts.off && rules.off.enabled && (Number(player.off_streak) || 0) + 1 >= rules.off.matches) {
+      bonus += rules.off.stars;
+      notes.push(`💤 ${rules.off.matches} missed ${streakStarsText(rules.off.stars)}`);
     }
     if (bonus) result = transitionStarsClient(result.tier, result.stars, bonus);
     return {
@@ -77,10 +87,10 @@
   // A match is one card in two steps: 1) match settings, 2) pick players.
   let matchStep = 1;
   const MATCH_STREAK_SETTINGS = [
-    ["win", "🔥", "Win streak", "Rank 1 adds to it, any other rank resets it. 3 in a row: +1★."],
+    ["win", "🔥", "Win streak", "Rank 1 adds to it, any other rank resets it."],
     ["lose", "🥀", "Lose streak", "Last place adds to it, any other rank resets it."],
-    ["play", "⚽", "Play streak", "Playing adds to it. 3 in a row: +1★."],
-    ["off", "💤", "Off streak", "Missing the match adds to it. 2 in a row: −1★."]
+    ["play", "⚽", "Play streak", "Playing adds to it."],
+    ["off", "💤", "Off streak", "Missing the match adds to it."]
   ];
 
   function matchContent() {
@@ -144,7 +154,7 @@
                   <span class="rm-setting-icon" aria-hidden="true">${icon}</span>
                   <span class="rm-setting-text">
                     <strong>${label}</strong>
-                    <small>${description}</small>
+                    <small>${description} ${streakRuleSummary(key)}.</small>
                   </span>
                   <span class="rm-switch" aria-hidden="true"></span>
                 </label>
@@ -435,8 +445,13 @@
     if (step === 2 && !$("#match-form")?.elements.date?.value) {
       throw new Error("Choose the match date first.");
     }
+    const previousStep = matchStep;
     matchStep = step === 2 ? 2 : 1;
     $$(".rm-pane").forEach(pane => { pane.hidden = Number(pane.dataset.pane) !== matchStep; });
+    // The step's pane comes in from the side the step pill is flowing to.
+    if (previousStep !== matchStep) {
+      playGooeyViewIn($(`.rm-pane[data-pane="${matchStep}"]`), matchStep > previousStep ? 1 : -1);
+    }
     $$(".rm-step").forEach(item => {
       const n = Number(item.dataset.step);
       item.classList.toggle("active", n === matchStep);
@@ -447,62 +462,8 @@
     if (matchStep === 2) renderMatchBoard();
   }
 
-  // The outline of the active step is one liquid pill. Moving to the other
-  // step, a drop flows out of the old button's outline, joined to it by a
-  // thin neck that hugs the rounded ends of both buttons, then the old part
-  // drains into the new button.
+  // The outline of the active step is one liquid pill (see gooeyPill in app.js).
   let matchStepPillFrame = null;
-
-  // Outline from x=left to x=right; when the two lobes are apart they are
-  // joined by a neck whose top/bottom dip by `depth`.
-  function matchStepPillPath(lobeA, lobeB, height, depth) {
-    const r = height / 2;
-    const top = 0.5;
-    const bottom = height - 0.5;
-    const radius = Math.max(r - 0.5, 0.5);
-    const left = lobeA[0];
-    const right = lobeB[1];
-    if (lobeA[1] >= lobeB[0] || depth <= 0) {
-      return [
-        `M ${left + r} ${top}`, `L ${right - r} ${top}`,
-        `A ${radius} ${radius} 0 0 1 ${right - r} ${bottom}`,
-        `L ${left + r} ${bottom}`,
-        `A ${radius} ${radius} 0 0 1 ${left + r} ${top}`, "Z"
-      ].join(" ");
-    }
-    const x2 = lobeA[1];
-    const x3 = lobeB[0];
-    const mid = (x2 + x3) / 2;
-    const dipTop = top + depth;
-    const dipBottom = bottom - depth;
-    return [
-      `M ${left + r} ${top}`,
-      `L ${Math.max(left + r, x2 - r)} ${top}`,
-      `C ${x2 - r * 0.45} ${top} ${x2 - r * 0.1} ${dipTop} ${mid} ${dipTop}`,
-      `C ${x3 + r * 0.1} ${dipTop} ${x3 + r * 0.45} ${top} ${Math.min(right - r, x3 + r)} ${top}`,
-      `L ${right - r} ${top}`,
-      `A ${radius} ${radius} 0 0 1 ${right - r} ${bottom}`,
-      `L ${Math.min(right - r, x3 + r)} ${bottom}`,
-      `C ${x3 + r * 0.45} ${bottom} ${x3 + r * 0.1} ${dipBottom} ${mid} ${dipBottom}`,
-      `C ${x2 - r * 0.1} ${dipBottom} ${x2 - r * 0.45} ${bottom} ${Math.max(left + r, x2 - r)} ${bottom}`,
-      `L ${left + r} ${bottom}`,
-      `A ${radius} ${radius} 0 0 1 ${left + r} ${top}`, "Z"
-    ].join(" ");
-  }
-
-  function drawMatchStepPill(pill, lobeA, lobeB, height, depth) {
-    const left = lobeA[0];
-    const width = Math.max(lobeB[1] - left, height);
-    pill.style.left = `${left}px`;
-    pill.style.width = `${width}px`;
-    pill.style.height = `${height}px`;
-    const shift = value => value - left;
-    const svg = pill.querySelector("svg");
-    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-    svg.querySelector("path").setAttribute("d", matchStepPillPath(
-      [shift(lobeA[0]), shift(lobeA[1])], [shift(lobeB[0]), shift(lobeB[1])], height, depth
-    ));
-  }
 
   function positionMatchStepPill(animate) {
     const list = $(".rm-steps");
@@ -510,40 +471,8 @@
     const button = $(".rm-step.active button", list || document);
     if (!list || !pill || !button || !button.offsetWidth) return;
     list.classList.add("has-pill");
-    if (!pill.querySelector("svg")) {
-      pill.innerHTML = `<svg><path></path></svg>`;
-    }
-    cancelAnimationFrame(matchStepPillFrame);
-    const height = button.offsetHeight;
-    pill.style.top = `${button.offsetTop}px`;
-    const to = [button.offsetLeft, button.offsetLeft + button.offsetWidth];
-    const hadPlace = Boolean(pill.style.width);
-    const from = [pill.offsetLeft, pill.offsetLeft + pill.offsetWidth];
-    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    if (!animate || reduce || !hadPlace || (from[0] === to[0] && from[1] === to[1])) {
-      drawMatchStepPill(pill, to, to, height, 0);
-      return;
-    }
-    const movingRight = to[0] > from[0];
-    // The two buttons, left one first.
-    const [leftButton, rightButton] = movingRight ? [from, to] : [to, from];
-    const duration = 620;
-    const maxDepth = height * 0.3;
-    const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-    const start = performance.now();
-    const frame = now => {
-      const t = Math.min(1, (now - start) / duration);
-      const lead = ease(Math.min(1, t / 0.6));
-      const trail = ease(Math.max(0, (t - 0.35) / 0.65));
-      const left = movingRight ? from[0] + (to[0] - from[0]) * trail : from[0] + (to[0] - from[0]) * lead;
-      const right = movingRight ? from[1] + (to[1] - from[1]) * lead : from[1] + (to[1] - from[1]) * trail;
-      // Each lobe keeps the shape of its button and is never thinner than a circle.
-      const lobeA = [left, Math.min(right, Math.max(leftButton[1], left + height))];
-      const lobeB = [Math.max(left, Math.min(rightButton[0], right - height)), right];
-      drawMatchStepPill(pill, lobeA, lobeB, height, t < 1 ? maxDepth : 0);
-      if (t < 1) matchStepPillFrame = requestAnimationFrame(frame);
-    };
-    matchStepPillFrame = requestAnimationFrame(frame);
+    matchStepPillFrame?.cancel();
+    matchStepPillFrame = moveGooeyPill(pill, button, { animate });
   }
 
   function matchBoardMarkup() {
@@ -574,7 +503,7 @@
           <span class="rm-chip-name">${escapeHtml(player.name)}</span>
           ${playerStyleBadge(player)}
           ${streakBadge(player)}
-          ${preview.bonus < 0 ? `<span class="rm-badge rm-warn" title="${escapeHtml(preview.notes.join(", "))}">💤−1</span>` : ""}
+          ${preview.bonus < 0 ? `<span class="rm-badge rm-warn" title="${escapeHtml(preview.notes.join(", "))}">💤−${Math.abs(preview.bonus)}</span>` : ""}
         </span>
       `;
     };
@@ -613,10 +542,10 @@
                 <strong>Rank ${rank}</strong>
                 <span class="rm-delta ${matchStarDelta(rank).startsWith("+") ? "up" : matchStarDelta(rank).startsWith("−") ? "down" : ""}">${matchStarDelta(rank)}</span>
                 <span class="rm-rank-move">
-                  <button type="button" data-action="match-rank-swap" data-rank="${rank}" data-dir="-1"
-                    ${rank === 1 ? "disabled" : ""} title="Swap with the rank above" aria-label="Move Rank ${rank} players up">◀</button>
-                  <button type="button" data-action="match-rank-swap" data-rank="${rank}" data-dir="1"
-                    ${rank === matchRankCount ? "disabled" : ""} title="Swap with the rank below" aria-label="Move Rank ${rank} players down">▶</button>
+                  ${rank > 1 ? `<button type="button" data-action="match-rank-swap" data-rank="${rank}" data-dir="-1"
+                    title="Swap with the rank above" aria-label="Move Rank ${rank} players up">◀</button>` : ""}
+                  ${rank < matchRankCount ? `<button type="button" data-action="match-rank-swap" data-rank="${rank}" data-dir="1"
+                    title="Swap with the rank below" aria-label="Move Rank ${rank} players down">▶</button>` : ""}
                 </span>
               </header>
               <ul class="rm-rank-list">

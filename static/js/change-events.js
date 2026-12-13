@@ -87,6 +87,10 @@
     } else if (event.target.matches(".random-tier-all")) {
       setRandomTierSelection(event.target.dataset.tier, event.target.checked);
 
+    } else if (event.target.matches("#streak-rules-form input[name$='_enabled']")) {
+      // Fade the card of a streak that no longer changes stars.
+      event.target.closest(".sr-card")?.classList.toggle("is-off", !event.target.checked);
+
     } else if (event.target.matches("#match-form input[name^='streak_']")) {
       // Streak switches change the star preview.
       updateMatchSettingsSummary();

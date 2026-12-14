@@ -135,6 +135,8 @@
   function updateRandomTeamSelection() {
     const inputs = $$("input[name='random-player']");
     const checkedCount = inputs.filter(input => input.checked).length;
+    // A class, not CSS :has(), so older browsers also show the selected state.
+    inputs.forEach(input => input.closest(".rt-chip")?.classList.toggle("is-selected", input.checked));
     const countLabel = $("#random-player-count");
     const selectAll = $("#random-select-all");
 

@@ -456,7 +456,7 @@
             </div>
             <div class="look-editor-row">
               <span>Start from</span>
-              <div class="look-inline">
+              <div class="look-inline look-presets">
                 ${Object.entries(PLAYER_STYLES).map(([key, item]) => `
                   <button type="button" data-look-preset="${key}" title="Copy the colours and effect of ${escapeHtml(item.label)}">${item.icon} ${escapeHtml(item.label)}</button>
                 `).join("")}

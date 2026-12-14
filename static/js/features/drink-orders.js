@@ -465,7 +465,7 @@
     // No dragging while the rename form / delete confirm is open on this card.
     const canDrag = canManage && renameDrinkShopId !== item.id && confirmDeleteShopId !== item.id;
     return `
-      <article class="drink-shop-card ${isActive ? "active" : ""} ${openDrinkShopMenuId === item.id ? "menu-open" : ""}"
+      <article class="drink-shop-card ${isActive ? "active" : ""} ${openDrinkShopMenuId === item.id ? "menu-open" : ""} ${canManage && (renameDrinkShopId === item.id || confirmDeleteShopId === item.id) ? "has-overlay" : ""}"
         data-shop-id="${id}" ${canDrag ? `draggable="true"` : ""}>
         <button type="button" class="drink-shop-card-select"
           data-action="select-drink-shop" data-shop-id="${id}"

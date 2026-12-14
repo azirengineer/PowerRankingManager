@@ -599,10 +599,6 @@
     .tier-select-check { visibility: hidden; }
     .tier-select-option[aria-selected="true"] .tier-select-check { visibility: visible; }
     @media (prefers-reduced-motion: reduce) { .tier-select-list { animation: none; } }
-    @media (max-width: 520px) {
-      #edit-player-backdrop .streak-grid { grid-template-columns: 1fr; }
-      #edit-player-backdrop .pstyle-pick { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    }
 
     .edit-modal-actions {
       display: flex;
@@ -628,10 +624,14 @@
     .small { font-size: 12px; }
     .hidden { display: none !important; }
 
+    /* The page has one fixed layout at every window size and zoom level: it is
+       never rearranged for a narrow screen. What does not fit the window is
+       cut off and can be scrolled to. */
     .shell {
       display: flex;
       flex-direction: column;
-      max-width: 1200px;
+      width: 1200px;
+      max-width: none;
       min-height: 100vh;
       margin: auto;
       padding: 28px 20px 20px;
@@ -643,7 +643,7 @@
       grid-template-rows: 1fr auto;
       gap: 24px;
       align-items: start;
-      max-width: 1480px;
+      width: 1480px;
       padding-bottom: 20px;
     }
 
@@ -1048,13 +1048,13 @@
     #drink-order-form .pos-segment:hover { background: var(--hover); color: var(--text); }
     #drink-order-form .pos-segment input,
     #drink-order-form .pos-topping input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
-    #drink-order-form .pos-segment:has(input:checked) {
+    #drink-order-form .pos-segment.is-checked {
       background: var(--accent);
       color: var(--on-accent);
       box-shadow: 0 1px 4px #0003;
     }
-    #drink-order-form .pos-segment:has(input:focus-visible),
-    #drink-order-form .pos-topping:has(input:focus-visible) {
+    #drink-order-form .pos-segment.is-focus-visible,
+    #drink-order-form .pos-topping.is-focus-visible {
       outline: 2px solid var(--accent);
       outline-offset: 1px;
     }
@@ -1185,12 +1185,12 @@
       border-radius: 4px;
     }
     #drink-order-form .pos-topping:hover { background: var(--hover); }
-    #drink-order-form .pos-topping:has(input:checked) {
+    #drink-order-form .pos-topping.is-checked {
       border-color: var(--accent);
       background: color-mix(in srgb, var(--accent) 14%, transparent);
       font-weight: 650;
     }
-    #drink-order-form .pos-topping:has(input:checked)::before {
+    #drink-order-form .pos-topping.is-checked::before {
       border-color: var(--accent);
       background: var(--accent);
       box-shadow: inset 0 0 0 2px var(--field);
@@ -1231,10 +1231,6 @@
     }
     #drink-order-form .pos-submit { flex: none; min-height: 40px; padding: 8px 18px; }
 
-    @media (max-width: 420px) {
-      #drink-order-form { --pos-label: 52px; }
-      #drink-order-form .pos-topping-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    }
     @media (prefers-reduced-motion: reduce) {
       #drink-order-form .pos-segment,
       #drink-order-form .pos-chevron { transition: none; }
@@ -1289,7 +1285,7 @@
       cursor: pointer;
       user-select: none;
     }
-    .drink-filter-check:has(input:checked) {
+    .drink-filter-check.is-checked {
       border-color: var(--accent);
       background: color-mix(in srgb, var(--accent) 14%, transparent);
       font-weight: 650;
@@ -1339,15 +1335,6 @@
       line-height: 1;
     }
     /* Narrow: two even columns so no control is left alone on a row. */
-    @media (max-width: 560px) {
-      .drink-filter-secondary {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-      .drink-filter-group { display: contents; }
-      .drink-filter-group select { max-width: none; width: 100%; }
-      .drink-filter-check { justify-content: center; }
-    }
     /* Filtered results strip: appears only while a filter is active. */
     .drink-filter-summary {
       display: flex;
@@ -1921,35 +1908,6 @@
     .settle-explain-table tbody tr:last-child > * { border-bottom: 0; }
     .settle-mobile-bar { display: none; }
 
-    @media (max-width: 1100px) {
-      .settle-layout { grid-template-columns: 1fr; }
-      .settle-result { position: static; max-height: none; overflow: visible; }
-      .settle-mobile-bar {
-        position: sticky;
-        bottom: 0;
-        z-index: 5;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        margin: 0 -20px -20px;
-        padding: 10px 16px;
-        border-top: 1px solid var(--line);
-        border-radius: 0 0 16px 16px;
-        background: var(--panel);
-        font-size: 13px;
-      }
-      .settle-mobile-bar strong { color: var(--accent); font-size: 16px; }
-      :root .settle-layout .settle-mobile-bar button { min-height: 0; padding: 6px 12px; font-size: 13px; }
-    }
-    @media (max-width: 760px) {
-      .settle-mobile-bar { margin: 0 -15px -15px; }
-    }
-    @media (max-width: 560px) {
-      .settle-bill { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .settle-line-calc { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .settle-line summary { grid-template-columns: minmax(60px, auto) minmax(0, 1fr) auto 12px; }
-    }
     @media (prefers-reduced-motion: reduce) {
       .settle-chip-menu, .settle-line summary::after { animation: none; transition: none; }
     }
@@ -2177,30 +2135,7 @@
     .menu-dup-warning { color: var(--danger); }
     :root .menu-save-bar button { min-height: 0; height: 34px; padding: 0 14px; font-size: 13px; }
 
-    @media (max-width: 760px) {
-      .menu-toolbar { margin: 0 -15px 10px; padding: 12px 15px 10px; }
-      .menu-save-bar { margin: 12px -15px -15px; padding: 10px 15px; }
-    }
     /* Phones: each item becomes a small card (name on top, prices below). */
-    @media (max-width: 560px) {
-      .menu-actions { margin-left: 0; }
-      .menu-table colgroup, .menu-group-head th:not(:first-child) { display: none; }
-      .menu-table, .menu-table tbody { display: block; }
-      .menu-group-head { display: block; }
-      .menu-group-head th:first-child { display: block; }
-      .menu-row {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
-        gap: 4px 6px;
-        padding: 6px 0;
-        border-bottom: 1px solid var(--line);
-      }
-      .menu-row td { padding: 0; border: 0; }
-      .menu-row .menu-name { grid-column: 1 / 4; }
-      .menu-row .menu-act { grid-column: 4; grid-row: 1; }
-      .menu-row td:empty { display: none; }
-      .menu-row[data-category="topping"] .menu-price { grid-column: 1 / 2; }
-    }
     @media (prefers-reduced-motion: reduce) {
       .menu-chevron, .menu-row-menu { transition: none; animation: none; }
     }
@@ -2307,12 +2242,6 @@
 
     /* Narrow screens: shops above the menu, wrapping (no horizontal scroll, so
        card menus are never clipped). */
-    @media (max-width: 900px) {
-      .shops-menu-layout { grid-template-columns: 1fr; }
-      .panel.shop-rail { position: static; max-height: none; overflow: visible; }
-      .shop-rail-head { position: static; }
-      .drink-shop-grid.is-rail { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
-    }
 
     .drink-order-counts {
       display: grid;
@@ -2354,13 +2283,6 @@
       line-height: 1;
     }
     .drink-order-no { color: var(--muted); font-variant-numeric: tabular-nums; width: 1%; }
-    @media (max-width: 1100px) {
-      .drink-orders-layout { grid-template-columns: 1fr; }
-      .drink-order-entry.panel { position: static; max-height: none; overflow: visible; }
-    }
-    @media (max-width: 520px) {
-      .drink-order-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    }
     .drink-tab-pane[hidden] { display: none; }
     .drink-tab-pane.drink-tab-enter { animation: drink-tab-in .18s ease-out; }
     @keyframes drink-tab-in {
@@ -2393,7 +2315,7 @@
       box-shadow: 0 0 0 2px var(--accent), 0 10px 24px #0003;
     }
     .drink-shop-card.menu-open,
-    .drink-shop-card:has(.drink-shop-card-overlay) { z-index: 20; }
+    .drink-shop-card.has-overlay { z-index: 20; }
     .drink-shop-card.is-uploading { opacity: .6; pointer-events: none; }
     :root .drink-shop-grid .drink-shop-card button.drink-shop-card-select {
       display: flex;
@@ -2689,9 +2611,6 @@
       margin: 14px 0;
     }
 
-    @media (max-width: 760px) {
-      .drink-settlement-teams { grid-template-columns: minmax(0, 1fr); }
-    }
 
     .drink-settlement-team {
       min-width: 0;
@@ -2778,10 +2697,6 @@
 
     .team-extra { margin-top: 14px; }
 
-    @media (max-width: 420px) {
-      .team-main { grid-template-columns: minmax(0, 1fr); }
-      .team-main > .field + .field { padding-left: 0; border-left: 0; margin-top: 12px; }
-    }
 
     .drink-settlement-assigned-list {
       display: grid;
@@ -3308,8 +3223,7 @@
     .rm-draft[data-action]:hover { border-color: var(--accent); }
     .rm-draft.is-active { border-style: solid; border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); }
     /* Saved matches as tabs: the two panels keep a small gap; only the
-       picked card bridges it and joins the left panel. Wide screens only. */
-    @media (min-width: 1101px) {
+       picked card bridges it and joins the left panel. */
       .rm-layout { --rm-gap: 18px; gap: var(--rm-gap); }
       :root .rm-layout > .panel.rm-side { z-index: 1; }
       /* The list reaches into the gap so the picked card can cross it
@@ -3396,7 +3310,7 @@
         .rm-layout > .rm-side .rm-draft.is-active::before { animation: none; }
       }
       .rm-layout > .rm-side .rm-side-card.active .rm-side-top strong { color: var(--accent); }
-    }
+    
     .rm-side-tools { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 4px 10px; }
     :root[data-theme] .rm-side-tools button {
       min-height: 0; padding: 3px 9px; font-size: 11.5px; font-weight: 700;
@@ -3504,11 +3418,6 @@
     .rm-detail-up { color: #16a34a; font-size: 12px; font-weight: 700; }
     .rm-detail-down { color: #dc2626; font-size: 12px; font-weight: 700; }
     .rm-detail-note { margin: 12px 0 0; color: var(--muted); font-size: 12px; }
-    @media (max-width: 1100px) {
-      .rm-layout { grid-template-columns: 1fr; }
-      .rm-side { position: static; max-height: none; }
-      .rm-side-list { max-height: 360px; }
-    }
 
     /* ---- Record match card: step 1 settings, step 2 players ---- */
     .rm-card {
@@ -3579,14 +3488,14 @@
       width: 16px; height: 16px; border-radius: 50%; background: #fff;
       box-shadow: 0 1px 3px #0004; transition: transform .2s;
     }
-    .rm-setting:has(input:checked) {
+    .rm-setting.is-checked {
       border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
       background: color-mix(in srgb, var(--accent) 8%, var(--card));
     }
-    .rm-setting:has(input:checked) .rm-switch { background: var(--accent); }
-    .rm-setting:has(input:checked) .rm-switch::after { transform: translateX(16px); }
-    .rm-setting:not(:has(input:checked)) .rm-setting-icon { filter: grayscale(1); opacity: .5; }
-    .rm-setting:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .rm-setting.is-checked .rm-switch { background: var(--accent); }
+    .rm-setting.is-checked .rm-switch::after { transform: translateX(16px); }
+    .rm-setting:not(.is-checked) .rm-setting-icon { filter: grayscale(1); opacity: .5; }
+    .rm-setting.is-focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .rm-settings-note { grid-column: 1 / -1; margin: 2px 0 0; }
 
     .rm-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
@@ -3601,9 +3510,6 @@
       color: var(--accent); box-shadow: none; transform: none; font-size: 12.5px; font-weight: 700;
     }
     .rm-summary .rm-import { margin-left: auto; }
-    @media (max-width: 640px) {
-      .rm-settings { grid-template-columns: 1fr; }
-    }
 
     /* ---- Record match: pool of players + rank columns (podium) ---- */
     .rm {
@@ -3689,7 +3595,8 @@
     .rm-podium { display: grid; gap: 10px; }
     .rm-podium-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .rm-podium-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .rm-podium-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    /* Four ranks sit as 2 × 2, so each one stays wide enough for its rows. */
+    .rm-podium-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .rm-rank {
       display: flex; flex-direction: column; min-height: 150px;
       border: 1px solid var(--line); border-radius: 12px;
@@ -3723,7 +3630,7 @@
       box-shadow: none; transform: none; font-size: 9px;
     }
     :root .rm .rm-rank-move button:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
-    .rm-rank-list { display: grid; align-content: start; gap: 4px; flex: 1; margin: 0; padding: 8px; list-style: none; }
+    .rm-rank-list { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 4px; flex: 1; margin: 0; padding: 8px; list-style: none; }
     .rm-empty {
       display: grid; place-items: center; min-height: 80px;
       border: 2px dashed var(--line); border-radius: 9px;
@@ -3740,6 +3647,9 @@
       cursor: grab;
     }
     .rm-row:not([data-tier="1"]) { border-left-color: var(--accent); }
+    /* Only the name shrinks (with an ellipsis), so a long row stays inside its rank. */
+    .rm-row { min-width: 0; }
+    .rm-row > :not(.rm-row-name) { flex: none; }
     .rm-row.is-new { animation: rm-in .35s cubic-bezier(.2, .9, .3, 1.3); }
     @keyframes rm-in { from { opacity: 0; transform: translateY(-10px) scale(.92); } }
     .rm-row-name { font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3804,13 +3714,6 @@
       100% { opacity: 0; transform: translate(var(--rm-x), 100vh) rotate(var(--rm-r)); }
     }
 
-    @media (max-width: 900px) {
-      .rm-podium-3, .rm-podium-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    }
-    @media (max-width: 560px) {
-      .rm-podium { grid-template-columns: 1fr !important; }
-      .rm-hint { margin-left: 0; }
-    }
     @media (prefers-reduced-motion: reduce) {
       .rm-chip.is-selected, .rm-row.is-new, .rm-tier-change.up,
       .rm-celebrate-card, .rm-celebrate-trophy { animation: none; }
@@ -3842,7 +3745,7 @@
       user-select: none;
     }
     .match-streak-toggle input { width: auto; margin: 0; }
-    .match-streak-toggle:has(input:not(:checked)) { opacity: .55; text-decoration: line-through; }
+    .match-streak-toggle:not(.is-checked) { opacity: .55; text-decoration: line-through; }
     .match-streak-skipped { margin-left: 6px; }
 
     /* ---- Random teams: players (left) + teams (right) ---- */
@@ -3916,14 +3819,14 @@
     .rt-chip:active { transform: scale(.96); }
     .rt-chip input { position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px; }
     .rt-chip-name { font-weight: 650; text-decoration: line-through; text-decoration-color: transparent; }
-    .rt-tier[data-tier] .rt-chip:has(input:checked) {
+    .rt-tier[data-tier] .rt-chip.is-selected {
       border-color: color-mix(in srgb, var(--tier-color) 75%, var(--line));
       background: color-mix(in srgb, var(--tier-color) 30%, var(--card));
       color: var(--text);
     }
-    .rt-chip:not(:has(input:checked)) { opacity: .6; }
-    .rt-chip:not(:has(input:checked)) .rt-chip-name { text-decoration-color: currentColor; }
-    .rt-chip:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .rt-chip:not(.is-selected) { opacity: .6; }
+    .rt-chip:not(.is-selected) .rt-chip-name { text-decoration-color: currentColor; }
+    .rt-chip.is-focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .rt-fire {
       display: inline-flex; align-items: center; gap: 1px;
       color: #ea580c; font-size: 11px; font-weight: 700; line-height: 1;
@@ -3953,7 +3856,7 @@
     }
     /* Losing streak: faded, dusty-rose tint and a slow sad droop. */
     .rt-chip.is-losing,
-    .rt-tier[data-tier] .rt-chip.is-losing:has(input:checked),
+    .rt-tier[data-tier] .rt-chip.is-losing.is-selected,
     .rt-member.is-losing {
       position: relative;
       border-color: color-mix(in srgb, #9c5b6a 60%, var(--line));
@@ -4151,7 +4054,7 @@
     .rt-member .rt-member-tier { flex: none; width: 16px; margin-left: 4px; text-align: right; }
     /* Tier 1: gold, with a light streak sweeping across now and then. */
     .rt-member[data-tier="1"],
-    .rt-tier[data-tier="1"] .rt-chip:has(input:checked) {
+    .rt-tier[data-tier="1"] .rt-chip.is-selected {
       position: relative;
       overflow: hidden;
       border-color: color-mix(in srgb, var(--rt-gold) 60%, var(--line));
@@ -4160,7 +4063,7 @@
     .rt-member[data-tier="1"] .rt-member-name,
     .rt-member[data-tier="1"] .rt-member-tier { color: color-mix(in srgb, var(--rt-gold) 70%, var(--text)); }
     .rt-member[data-tier="1"]::after,
-    .rt-tier[data-tier="1"] .rt-chip:has(input:checked)::after {
+    .rt-tier[data-tier="1"] .rt-chip.is-selected::after {
       content: "";
       position: absolute;
       inset: -2px auto -2px 0;
@@ -4195,19 +4098,12 @@
       100% { opacity: 0; transform: translate(var(--rt-x), 420px) rotate(var(--rt-r)); }
     }
 
-    @media (max-width: 1100px) {
-      .rt-layout { grid-template-columns: 1fr; }
-      .rt-result { position: static; }
-    }
-    @media (max-width: 560px) {
-      .rt-teams { grid-template-columns: 1fr; }
-    }
     @media (prefers-reduced-motion: reduce) {
       .rt-deal { opacity: 1; animation: none; }
       .rt-empty-dice, .rt-roll.is-rolling .rt-dice, .rt-balance-fill, .rt-flame, .rt-sink, .rt-chip.is-losing { animation: none; }
       .rt-bottom::before { display: none; }
       .rt-member[data-tier="1"]::after,
-      .rt-tier[data-tier="1"] .rt-chip:has(input:checked)::after { display: none; }
+      .rt-tier[data-tier="1"] .rt-chip.is-selected::after { display: none; }
     }
 
     /* ---- Special player looks (Admin: Edit player → Special look) ---- */
@@ -4240,7 +4136,7 @@
       --ps-text: #eadff7;
       --ps-glow: 0 0 6px #7b4bb066;
     }
-    :root:root .rt-tier[data-tier] .rt-chip[data-pstyle]:has(input:checked),
+    :root:root .rt-tier[data-tier] .rt-chip[data-pstyle].is-selected,
     :root:root .rt-member[data-pstyle],
     :root:root .rm-chip[data-pstyle],
     :root:root .rm-row[data-pstyle],
@@ -4257,12 +4153,12 @@
     :root:root [data-pstyle] .rm-row-name,
     :root:root [data-pstyle] .rt-member-tier { color: var(--ps-text); }
     /* GOAT (key "mythic"): the holographic colours keep drifting. */
-    :root:root .rt-tier[data-tier] .rt-chip[data-pstyle="mythic"]:has(input:checked),
+    :root:root .rt-tier[data-tier] .rt-chip[data-pstyle="mythic"].is-selected,
     :root:root .rt-member[data-pstyle="mythic"],
     :root:root .rm-chip[data-pstyle="mythic"],
     :root:root .rm-row[data-pstyle="mythic"],
     .pstyle-sample[data-pstyle="mythic"],
-    :root:root .rt-tier[data-tier] .rt-chip[data-peffect="holo"]:has(input:checked),
+    :root:root .rt-tier[data-tier] .rt-chip[data-peffect="holo"].is-selected,
     :root:root .rt-member[data-peffect="holo"],
     :root:root .rm-chip[data-peffect="holo"],
     :root:root .rm-row[data-peffect="holo"],
@@ -4280,24 +4176,24 @@
     }
     /* Diamond: small sparkles twinkle on the edge. */
     :root:root .rt-member[data-pstyle="diamond"],
-    :root:root .rt-tier[data-tier] .rt-chip[data-pstyle="diamond"]:has(input:checked),
+    :root:root .rt-tier[data-tier] .rt-chip[data-pstyle="diamond"].is-selected,
     :root:root .rm-chip[data-pstyle="diamond"],
     :root:root .rm-row[data-pstyle="diamond"],
     .pstyle-sample[data-pstyle="diamond"],
     :root:root .rt-member[data-peffect="twinkle"],
-    :root:root .rt-tier[data-tier] .rt-chip[data-peffect="twinkle"]:has(input:checked),
+    :root:root .rt-tier[data-tier] .rt-chip[data-peffect="twinkle"].is-selected,
     :root:root .rm-chip[data-peffect="twinkle"],
     :root:root .rm-row[data-peffect="twinkle"],
     .pstyle-sample[data-peffect="twinkle"] { position: relative; overflow: hidden; }
     /* The sparkle uses ::before: ::after is the Tier 1 shine sweep, and
        sharing it made a Tier 1 diamond player lose the shine. */
     :root:root .rt-member[data-pstyle="diamond"]::before,
-    :root:root .rt-tier[data-tier] .rt-chip[data-pstyle="diamond"]:has(input:checked)::before,
+    :root:root .rt-tier[data-tier] .rt-chip[data-pstyle="diamond"].is-selected::before,
     :root:root .rm-chip[data-pstyle="diamond"]::before,
     :root:root .rm-row[data-pstyle="diamond"]::before,
     .pstyle-sample[data-pstyle="diamond"]::before,
     :root:root .rt-member[data-peffect="twinkle"]::before,
-    :root:root .rt-tier[data-tier] .rt-chip[data-peffect="twinkle"]:has(input:checked)::before,
+    :root:root .rt-tier[data-tier] .rt-chip[data-peffect="twinkle"].is-selected::before,
     :root:root .rm-chip[data-peffect="twinkle"]::before,
     :root:root .rm-row[data-peffect="twinkle"]::before,
     .pstyle-sample[data-peffect="twinkle"]::before {
@@ -4356,8 +4252,8 @@
       padding: 6px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer;
     }
     .pstyle-option input { position: absolute; opacity: 0; pointer-events: none; }
-    .pstyle-option:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
-    .pstyle-option:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .pstyle-option.is-checked { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+    .pstyle-option.is-focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .pstyle-option small { color: var(--muted); font-size: 11px; }
     .pstyle-option small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
     :root:root .pstyle-option .pstyle-edit {
@@ -4389,13 +4285,13 @@
       width: 38px; height: 30px; min-height: 0; padding: 2px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer;
     }
     :root .look-editor .look-inline button { min-height: 0; padding: 5px 9px; font-size: 12px; }
-    .look-editor-row .look-inline:has([data-look-preset]) { gap: 4px; }
+    .look-editor-row .look-inline.look-presets { gap: 4px; }
     .look-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
     .look-seg label { position: relative; margin: 0; padding: 5px 10px; font-size: 12px; cursor: pointer; }
     .look-seg label + label { border-left: 1px solid var(--line); }
     .look-seg input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-    .look-seg label:has(input:checked) { background: var(--accent); color: #fff; }
-    .look-seg label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .look-seg label.is-checked { background: var(--accent); color: #fff; }
+    .look-seg label.is-focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
     .look-icon-preview { display: inline-grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 8px; font-size: 18px; }
     .look-editor-actions { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
     .look-editor-actions .look-delete { margin-right: auto; }
@@ -4651,45 +4547,6 @@
     }
     .export-preview th { background: rgba(255, 255, 255, .06); }
 
-    @media(max-width: 760px) {
-      .shell { padding: 18px 12px 20px; }
-      .shell.has-sidebar {
-        grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: auto;
-        gap: 16px;
-        padding-bottom: 20px;
-      }
-      .shell.has-sidebar > .sidebar,
-      .shell.has-sidebar > #main-content,
-      .shell.has-sidebar > .app-footer { grid-column: 1; grid-row: auto; }
-      .sidebar { position: static; height: auto; gap: 14px; }
-      .sidebar .tabs { flex-direction: row; flex-wrap: wrap; }
-      .sidebar .tabs button { width: auto; border-color: var(--line); }
-      .sidebar-account { margin-top: 0; grid-template-columns: 1fr 1fr; }
-      .sidebar-account .muted { grid-column: 1 / -1; }
-      .topbar { align-items: flex-start; }
-      .users-grid { grid-template-columns: minmax(0, 1fr); }
-      .rank-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .section-grid, .team-grid, .form-grid, .export-settings {
-        grid-template-columns: 1fr;
-      }
-      .panel { padding: 15px; }
-      .topbar .subtitle { max-width: 210px; }
-      .topbar-actions {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: flex-end;
-      }
-      .user-account-details { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-      .user-actions button { flex: 1 1 120px; }
-      .player-rank-row { grid-template-columns: 1fr; gap: 5px; }
-      .edit-modal { padding: 18px; }
-      .drink-bill-preview-content { --bill-pad: 16px; }
-      .streak-control { gap: 8px; }
-      .streak-buttons { gap: 5px; }
-      .streak-value { width: 54px; }
-      .streak-buttons button { flex-basis: 34px; width: 34px; height: 36px; }
-    }
 
     :root[data-theme="light"] body {
       background: var(--bg);
@@ -5071,6 +4928,134 @@
 
       wrapper.appendChild(toggle);
     });
+  }
+
+  // Older browsers have no CSS :has(), so a label that wraps a checkbox or
+  // radio gets .is-checked / .is-focus-visible from here and the CSS uses those.
+  const CHECK_HOSTS = ".pos-segment, .pos-topping, .drink-filter-check, .rm-setting, " +
+    ".match-streak-toggle, .rt-chip, .pstyle-option, .look-seg label, .topping-option";
+  let lastInputWasKeyboard = false;
+
+  function syncCheckedHosts() {
+    document.querySelectorAll(CHECK_HOSTS).forEach(host => {
+      const input = host.querySelector("input[type='checkbox'], input[type='radio']");
+      if (input) host.classList.toggle("is-checked", input.checked);
+    });
+  }
+
+  function isFocusVisible(element) {
+    try {
+      return element.matches(":focus-visible");
+    } catch {
+      return lastInputWasKeyboard;
+    }
+  }
+
+  // Call after the app's own change/click handlers are added, so this runs
+  // after them and sees the boxes they tick or clear.
+  function watchCheckedHosts() {
+    document.addEventListener("keydown", () => { lastInputWasKeyboard = true; }, true);
+    document.addEventListener("pointerdown", () => { lastInputWasKeyboard = false; }, true);
+    document.addEventListener("mousedown", () => { lastInputWasKeyboard = false; }, true);
+    ["change", "input", "click"].forEach(type => document.addEventListener(type, syncCheckedHosts));
+    document.addEventListener("reset", () => setTimeout(syncCheckedHosts));
+    document.addEventListener("focusin", event => {
+      const host = event.target.matches?.("input") && event.target.closest(CHECK_HOSTS);
+      if (host) host.classList.toggle("is-focus-visible", isFocusVisible(event.target));
+    });
+    document.addEventListener("focusout", event => {
+      if (event.target.matches?.("input")) event.target.closest(CHECK_HOSTS)?.classList.remove("is-focus-visible");
+    });
+    new MutationObserver(syncCheckedHosts).observe(document.body, { childList: true, subtree: true });
+    syncCheckedHosts();
+  }
+
+  // Ctrl + mouse wheel (or a touchpad pinch) magnifies the app around the
+  // pointer instead of zooming the whole browser page out and in. The page
+  // cannot shrink below its normal size; while magnified, the wheel pans,
+  // and Escape, Ctrl+0 or a window resize return to normal.
+  const MAGNIFY_MAX = 4;
+  let magnifyScale = 1;
+  let magnifyX = 0;
+  let magnifyY = 0;
+
+  function magnifyTarget() {
+    return document.querySelector("body > .shell");
+  }
+
+  // Keep the magnified app covering the window: no gap opens at any edge.
+  function clampMagnify(shell) {
+    const baseX = shell.offsetLeft - window.scrollX;
+    const baseY = shell.offsetTop - window.scrollY;
+    const clamp = (value, base, size, view) => {
+      const lower = Math.min(0, view - base - magnifyScale * size);
+      const upper = Math.max(lower, Math.max(0, -base));
+      return Math.min(upper, Math.max(lower, value));
+    };
+    magnifyX = clamp(magnifyX, baseX, shell.offsetWidth, document.documentElement.clientWidth);
+    magnifyY = clamp(magnifyY, baseY, shell.offsetHeight, document.documentElement.clientHeight);
+  }
+
+  function applyMagnify() {
+    const shell = magnifyTarget();
+    const active = magnifyScale > 1;
+    document.documentElement.style.overflow = active ? "hidden" : "";
+    if (!shell) return;
+    if (!active) {
+      shell.style.transform = "";
+      shell.style.transformOrigin = "";
+      return;
+    }
+    clampMagnify(shell);
+    shell.style.transformOrigin = "0 0";
+    shell.style.transform = `translate(${magnifyX}px, ${magnifyY}px) scale(${magnifyScale})`;
+  }
+
+  function resetMagnify() {
+    if (magnifyScale === 1) return;
+    magnifyScale = 1;
+    magnifyX = 0;
+    magnifyY = 0;
+    applyMagnify();
+  }
+
+  function onMagnifyWheel(event) {
+    const shell = magnifyTarget();
+    if (!shell) return;
+    if (event.ctrlKey) {
+      event.preventDefault();
+      const delta = event.deltaMode === 1 ? event.deltaY * 33 : event.deltaY;
+      const next = Math.min(MAGNIFY_MAX, Math.max(1, magnifyScale * Math.exp(-delta * 0.002)));
+      if (next === magnifyScale) return;
+      if (next === 1) return resetMagnify();
+      // Keep the point under the pointer where it is while the scale changes.
+      const baseX = shell.offsetLeft - window.scrollX;
+      const baseY = shell.offsetTop - window.scrollY;
+      const localX = (event.clientX - baseX - magnifyX) / magnifyScale;
+      const localY = (event.clientY - baseY - magnifyY) / magnifyScale;
+      magnifyScale = next;
+      magnifyX = event.clientX - baseX - next * localX;
+      magnifyY = event.clientY - baseY - next * localY;
+      applyMagnify();
+    } else if (magnifyScale > 1) {
+      // The page itself is locked while magnified, so the wheel moves the view.
+      event.preventDefault();
+      const unit = event.deltaMode === 1 ? 33 : 1;
+      magnifyX -= (event.shiftKey && !event.deltaX ? event.deltaY : event.deltaX) * unit;
+      if (!event.shiftKey) magnifyY -= event.deltaY * unit;
+      applyMagnify();
+    }
+  }
+
+  function watchMagnify() {
+    window.addEventListener("wheel", onMagnifyWheel, { passive: false });
+    window.addEventListener("resize", resetMagnify);
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape" || (event.ctrlKey && event.key === "0")) resetMagnify();
+    });
+    // Each render replaces the app's markup, so carry the zoom over to it.
+    new MutationObserver(() => { if (magnifyScale > 1) applyMagnify(); })
+      .observe(document.body, { childList: true });
   }
 
   function escapeHtml(value) {

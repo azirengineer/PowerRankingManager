@@ -406,7 +406,7 @@
                     ${animate ? `style="animation-delay:${Math.min(playerIndex * teamCount + teamIndex, 40) * 65}ms"` : ""}
                     title="Tier ${escapeHtml(player.tier)} · ${escapeHtml(player.tier_points)} points · win streak ${escapeHtml(Math.max(0, Number(player.win_streak) || 0))}">
                     <span class="rt-tier-dot" aria-hidden="true"></span>
-                    <span class="rt-member-name">${playerIndex === 0 ? `<span class="rt-captain" title="Strongest player">👑</span>` : ""}${escapeHtml(player.name)}</span>${playerStyleBadge(player)}
+                    <span class="rt-member-name">${Number(player.tier) === 1 ? `<span class="rt-captain" title="Tier 1">👑</span>` : ""}${escapeHtml(player.name)}</span>${playerStyleBadge(player)}
                     <span class="rt-member-streak">${randomWinStreak(player)}</span>
                     <span class="rt-member-tier">T${escapeHtml(player.tier)}</span>
                   </li>
@@ -734,7 +734,7 @@
                     </div>
                     <div class="rt-chips">
                       ${tierPlayers.map(player => `
-                        <label class="rt-chip ${randomIsLosing(player) ? "is-losing" : ""}" data-name="${escapeHtml(player.name)}"${playerStyleAttr(player)}
+                        <label class="rt-chip ${randomIsLosing(player) ? "is-losing" : ""} ${selectedNames.has(player.name) ? "is-selected" : ""}" data-name="${escapeHtml(player.name)}"${playerStyleAttr(player)}
                           title="Tier ${escapeHtml(player.tier)} · ${escapeHtml(player.tier_points)} points · win streak ${escapeHtml(Math.max(0, Number(player.win_streak) || 0))}">
                           <input type="checkbox" name="random-player" value="${escapeHtml(player.name)}"
                             ${selectedNames.has(player.name) ? "checked" : ""}>

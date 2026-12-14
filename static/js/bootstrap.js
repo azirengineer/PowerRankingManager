@@ -14,6 +14,8 @@
     document.addEventListener("change", onChange);
     document.addEventListener("input", onInput);
     document.addEventListener("keydown", onKeyDown);
+    watchCheckedHosts();
+    watchMagnify();
 
     try {
       await refreshState();

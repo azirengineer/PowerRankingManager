@@ -127,15 +127,6 @@ textarea:disabled {
 
 /* Small screens */
 
-@media (max-width: 480px) {
-    body {
-        font-size: 14px;
-    }
-
-    .noscript-message {
-        padding: 20px;
-    }
-}
 
 /* Respect user motion preferences */
 
@@ -178,7 +169,7 @@ textarea:disabled {
         -3px -3px 6px var(--surface-shadow-light);
 }
 
-.topping-option:has(input:checked) {
+.topping-option.is-checked {
     box-shadow:
         inset 3px 3px 6px var(--inset-shadow-dark),
         inset -3px -3px 6px var(--inset-shadow-light);
@@ -314,7 +305,7 @@ button.is-saved { animation: btn-pop .35s ease; background: #22a06b !important; 
 }
 
 .drink-shop-list-item { position: relative; }
-.drink-shop-list-item:has(.drink-shop-menu) { z-index: 20; }
+.drink-shop-list-item.menu-open { z-index: 20; }
 .drink-shop-menu { z-index: 30; }
 
 button.needs-save { animation: needs-save-pulse 1.6s ease-in-out infinite; }
@@ -789,10 +780,6 @@ html::-webkit-scrollbar-button, body::-webkit-scrollbar-button, :root *::-webkit
   position: sticky; top: 16px; margin-top: 0 !important;
   max-height: calc(100vh - 32px); overflow: auto;
 }
-@media (max-width: 900px) {
-  .match-split { grid-template-columns: 1fr; }
-  .match-split .match-summary-box { position: static; max-height: none; }
-}
 
 .match-summary-box .form-actions { margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(120,120,160,.2); }
 
@@ -833,7 +820,6 @@ html::-webkit-scrollbar-button, body::-webkit-scrollbar-button, :root *::-webkit
 .drink-standalone-body .drink-settlement-assigned-person button {
   width: 22px; height: 22px; min-width: 0; padding: 0; line-height: 1; font-size: 14px;
 }
-@media (max-width: 700px) { .drink-standalone-body { grid-template-columns: 1fr; } }
 
 /* Newly selected person appears smoothly */
 .drink-settlement-assigned-person.chip-new { animation: chip-pop-in .5s cubic-bezier(.2,.9,.3,1.2) both; }
@@ -924,10 +910,6 @@ html::-webkit-scrollbar-button, body::-webkit-scrollbar-button, :root *::-webkit
 .bill-totals > div { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
 .bill-totals span { font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
 .bill-total-final strong { font-size: 18px; color: var(--accent); }
-@media (max-width: 820px) {
-  .bill-row { grid-template-columns: 1fr auto; }
-  .bill-calc { grid-column: 1 / -1; order: 3; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 .drink-settlement-result.result-enter .bill-row { animation: bill-row-in .9s cubic-bezier(.22,.8,.24,1) both; }
 .drink-settlement-result.result-enter .bill-group:nth-child(1) .bill-row { animation-delay: .35s; }
 .drink-settlement-result.result-enter .bill-group:nth-child(2) .bill-row { animation-delay: .55s; }

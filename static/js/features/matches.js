@@ -8,6 +8,12 @@
     3: { 1: 1, 2: 0, 3: -1 },
     4: { 1: 2, 2: 1, 3: -1, 4: -2 }
   };
+  // Same as MATCH_LOSING_RANKS on the server: ranks that count as a loss.
+  const MATCH_LOSING_RANKS_CLIENT = {
+    2: [2],
+    3: [3],
+    4: [3, 4]
+  };
   const MATCH_RANK_MEDALS = ["🥇", "🥈", "🥉", ""];
   let matchRankCount = 2;
   let matchAssignments = new Map(); // player name -> rank
@@ -50,22 +56,26 @@
     if (rank) {
       delta = MATCH_STAR_CHANGES_CLIENT[matchRankCount][rank] || 0;
       result = transitionStarsClient(result.tier, result.stars, delta);
+      // Only the rank that adds to a streak can give its stars, so the other
+      // ranks count as 0 here.
+      const lost = MATCH_LOSING_RANKS_CLIENT[matchRankCount].includes(rank);
       const winStreak = rank === 1 ? (Number(player.win_streak) || 0) + 1 : 0;
-      const loseStreak = rank === matchRankCount ? (Number(player.lose_streak) || 0) + 1 : 0;
+      const loseStreak = lost ? (Number(player.lose_streak) || 0) + 1 : 0;
       const playStreak = (Number(player.play_streak) || 0) + 1;
-      // Same as the server: win/lose give stars once at the count, play repeats.
+      // Same as the server: win/lose give stars once at the count; play keeps
+      // counting and gives them at every multiple of the count.
       if (counts.win && rules.win.enabled && winStreak === rules.win.matches) {
         bonus += rules.win.stars; notes.push(`🔥 ${winStreak} wins ${streakStarsText(rules.win.stars)}`);
       }
       if (counts.lose && rules.lose.enabled && loseStreak === rules.lose.matches) {
         bonus += rules.lose.stars; notes.push(`🥀 ${loseStreak} last ${streakStarsText(rules.lose.stars)}`);
       }
-      if (counts.play && rules.play.enabled && playStreak >= rules.play.matches) {
-        bonus += rules.play.stars; notes.push(`⚽ ${rules.play.matches} played ${streakStarsText(rules.play.stars)}`);
+      if (counts.play && rules.play.enabled && playStreak % rules.play.matches === 0) {
+        bonus += rules.play.stars; notes.push(`⚽ ${playStreak} played ${streakStarsText(rules.play.stars)}`);
       }
-    } else if (counts.off && rules.off.enabled && (Number(player.off_streak) || 0) + 1 >= rules.off.matches) {
+    } else if (counts.off && rules.off.enabled && ((Number(player.off_streak) || 0) + 1) % rules.off.matches === 0) {
       bonus += rules.off.stars;
-      notes.push(`💤 ${rules.off.matches} missed ${streakStarsText(rules.off.stars)}`);
+      notes.push(`💤 ${(Number(player.off_streak) || 0) + 1} missed ${streakStarsText(rules.off.stars)}`);
     }
     if (bonus) result = transitionStarsClient(result.tier, result.stars, bonus);
     return {
@@ -87,8 +97,8 @@
   // A match is one card in two steps: 1) match settings, 2) pick players.
   let matchStep = 1;
   const MATCH_STREAK_SETTINGS = [
-    ["win", "🔥", "Win streak", "Rank 1 adds to it, any other rank resets it."],
-    ["lose", "🥀", "Lose streak", "Last place adds to it, any other rank resets it."],
+    ["win", "🔥", "Win streak", "Rank 1 adds to it; last place (or 3rd of 4) resets it."],
+    ["lose", "🥀", "Lose streak", "Last place (or 3rd of 4) adds to it; rank 1 resets it."],
     ["play", "⚽", "Play streak", "Playing adds to it."],
     ["off", "💤", "Off streak", "Missing the match adds to it."]
   ];

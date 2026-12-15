@@ -3,7 +3,8 @@ import threading
 from datetime import datetime
 
 from ..config import (
-    DEFAULT_STREAK_RULES, MATCH_STAR_CHANGES, MAX_MATCH_LOGS, TIER_POINTS,
+    DEFAULT_STREAK_RULES, MATCH_LOSING_RANKS, MATCH_STAR_CHANGES,
+    MAX_MATCH_LOGS, TIER_POINTS,
 )
 from ..auth.service import (
     bootstrap_required,
@@ -117,7 +118,7 @@ def match_streak_rules(record):
 # "Won 3 consecutive matches: +1 star".
 STREAK_REASON_TEXT = {
     "win": "Won {n} consecutive {matches}",
-    "lose": "Finished last in {n} consecutive {matches}",
+    "lose": "Lost {n} consecutive {matches}",
     "play": "Played {n} consecutive {matches}",
     "off": "Absent for {n} consecutive {matches}",
 }
@@ -332,27 +333,28 @@ def apply_match_record(players, record, log_events=None):
         rule = rules[key]
         if not (counts[key] and rule["enabled"]):
             return False
-        return value >= rule["matches"] if repeat else value == rule["matches"]
+        # Repeating streaks (play, off) keep counting and give their stars at
+        # every multiple of the count: 3, 6, 9... for a count of 3.
+        if repeat:
+            return value > 0 and value % rule["matches"] == 0
+        return value == rule["matches"]
 
     for name, player in players.items():
         rank = rank_by_player.get(name)
         triggered = []
 
         if rank is None:
+            # Missing a match keeps the lose streak; only a win ends it.
             if counts["win"]:
                 player["win_streak"] = 0
-            if counts["lose"]:
-                player["lose_streak"] = 0
             if counts["play"]:
                 player["play_streak"] = 0
 
             if counts["off"]:
                 player["off_streak"] += 1
 
-                # Off streak restarts after its reward or penalty.
                 if reached("off", player["off_streak"], True):
                     triggered.append("off")
-                    player["off_streak"] = 0
 
         else:
             if counts["off"]:
@@ -360,29 +362,33 @@ def apply_match_record(players, record, log_events=None):
             if counts["play"]:
                 player["play_streak"] += 1
 
+            # Rank 1 is a win: win streak +1, lose streak back to 0.
+            # A losing rank: lose streak +1, win streak back to 0.
+            # Any other rank leaves both streaks as they are.
+            won = rank == 1
+            lost = rank in MATCH_LOSING_RANKS[team_count]
             if counts["win"]:
-                if rank == 1:
+                if won:
                     player["win_streak"] += 1
-                else:
+                elif lost:
                     player["win_streak"] = 0
 
-            # Losing streak: consecutive matches finished in last place.
             if counts["lose"]:
-                if rank == team_count:
+                if lost:
                     player["lose_streak"] = player.get("lose_streak", 0) + 1
-                else:
+                elif won:
                     player["lose_streak"] = 0
 
             # Win and lose streaks keep counting after they give stars once.
-            if reached("win", player["win_streak"], False):
+            # Only the match that adds to a streak can give its stars, not a
+            # rank that leaves the streak sitting at the count.
+            if won and reached("win", player["win_streak"], False):
                 triggered.append("win")
-            if reached("lose", player.get("lose_streak", 0), False):
+            if lost and reached("lose", player.get("lose_streak", 0), False):
                 triggered.append("lose")
 
-            # Play streak restarts after its reward or penalty.
             if reached("play", player["play_streak"], True):
                 triggered.append("play")
-                player["play_streak"] = 0
 
         if triggered:
             streak_triggers[name] = triggered

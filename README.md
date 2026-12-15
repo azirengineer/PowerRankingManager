@@ -40,6 +40,8 @@ The backend uses only the Python standard library, so there is nothing to instal
   - 3 matches played in a row: +1 star.
   - 2 matches missed in a row: −1 star.
   - The lose streak is counted but changes no stars.
+  - Play and off streaks keep counting after they give stars and give them again at every multiple of the count (3, 6, 9… for 3). Win and lose streaks give theirs once, on the match that reaches the count.
+  - 1st place adds to the win streak and resets the lose streak. A losing place (last, or 3rd of 4) adds to the lose streak and resets the win streak. Any other place (2nd of 3 or 2nd of 4) leaves both as they are. A missed match resets the win streak and leaves the lose streak as it is.
 
   Admins can change these under **Ranking → Streak rules**. A changed rule applies only to matches saved after the change; each saved match keeps the rules it was saved with.
 - **Recalculation.** Saved matches are the source of truth. Deleting a match recalculates the whole ranking from the remaining matches, keeping manual edits made by admins.

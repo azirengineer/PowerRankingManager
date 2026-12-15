@@ -645,7 +645,7 @@
   function editPlayerModal(player) {
     const streaks = [
       ["win_streak", "Win streak", "Consecutive wins"],
-      ["lose_streak", "Lose streak", "Consecutive last places"],
+      ["lose_streak", "Lose streak", "Consecutive losses"],
       ["play_streak", "Play streak", "Consecutive matches played"],
       ["off_streak", "Off streak", "Consecutive matches missed"]
     ];

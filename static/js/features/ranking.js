@@ -1295,10 +1295,10 @@
   };
   const STREAK_RULE_MAX_MATCHES = 20;
   const STREAK_RULE_MAX_STARS = 5;
-  // key, icon, name, what moves the streak, whether it repeats after giving stars
+  // key, icon, name, what moves the streak, whether it gives stars again at every multiple
   const STREAK_RULE_INFO = [
-    ["win", "🔥", "Win streak", "Rank 1: +1 · other ranks: reset.", false],
-    ["lose", "🥀", "Lose streak", "Last place: +1 · other ranks: reset.", false],
+    ["win", "🔥", "Win streak", "Rank 1: +1 · last (or 3rd of 4): reset.", false],
+    ["lose", "🥀", "Lose streak", "Last (or 3rd of 4): +1 · rank 1: reset.", false],
     ["play", "⚽", "Play streak", "Played: +1 · missed: reset.", true],
     ["off", "💤", "Off streak", "Missed: +1 · played: reset.", true]
   ];
@@ -1320,7 +1320,7 @@
     const rule = rules[key];
     if (!rule?.enabled) return "No stars";
     const repeats = STREAK_RULE_INFO.find(([id]) => id === key)?.[4];
-    return `${rule.matches} in a row: ${streakStarsText(rule.stars)}${repeats ? ", then restarts" : ""}`;
+    return `${rule.matches} in a row: ${streakStarsText(rule.stars)}${repeats ? `, again every ${rule.matches}` : ""}`;
   }
 
   function rankingContent() {
@@ -1429,7 +1429,7 @@
                   </div>
                 </div>
                 <p class="small sr-summary">${repeats
-                  ? "Gives its stars each time it reaches the count, then starts again from 0."
+                  ? "Keeps counting and gives its stars at every multiple of the count (3, 6, 9… for 3)."
                   : "Gives its stars once, on the match that reaches the count; it keeps counting after."}</p>
               </fieldset>
             `;

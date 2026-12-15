@@ -316,7 +316,7 @@
     randomTeamsLoaded = false;
   }
 
-  // Losing streak (from the server): consecutive last places.
+  // Losing streak (from the server): losses in a row.
   const RANDOM_LOSS_STREAK_FROM = 2;
   // The burning flame only shows from 3 wins in a row.
   const RANDOM_WIN_STREAK_FROM = 3;
@@ -327,7 +327,7 @@
   }
 
   // A burning flame for a win streak; a wilted rose for a
-  // losing streak of 2 or more last places.
+  // losing streak of 2 or more losses.
   function randomWinStreak(player) {
     // A player on a win streak has no lose streak.
     const streak = Math.max(0, Number(player.win_streak) || 0);
@@ -337,7 +337,7 @@
     if (streak > 0) return "";
     const losses = Math.max(0, Number(player.lose_streak) || 0);
     return losses >= RANDOM_LOSS_STREAK_FROM
-      ? `<span class="rt-bottom" title="Losing streak: last place ${losses} matches in a row" aria-label="Losing streak ${losses}"><span class="rt-sink" aria-hidden="true">🥀</span><small>${losses}</small></span>`
+      ? `<span class="rt-bottom" title="Losing streak: lost ${losses} matches in a row" aria-label="Losing streak ${losses}"><span class="rt-sink" aria-hidden="true">🥀</span><small>${losses}</small></span>`
       : "";
   }
 

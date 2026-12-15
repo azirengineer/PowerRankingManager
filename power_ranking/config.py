@@ -25,12 +25,21 @@ MATCH_STAR_CHANGES = {
     3: {1: 1, 2: 0, 3: -1},
     4: {1: 2, 2: 1, 3: -1, 4: -2},
 }
+# Ranks that count as a loss, by team count: they add to the lose streak and
+# reset the win streak. Rank 1 adds to the win streak and resets the lose
+# streak; any other rank leaves both streaks as they are.
+MATCH_LOSING_RANKS = {
+    2: {2},
+    3: {3},
+    4: {3, 4},
+}
 MAX_MATCH_LOGS = 10
 
 # Stars a streak gives once it reaches `matches` in a row (negative = penalty).
 # Admin can change these; each saved match keeps the rules it was saved with.
 # Win and lose streaks give their stars once, on the match that reaches the
-# count; play and off streaks give them and restart from 0, so they repeat.
+# count; play and off streaks keep counting and give them at every multiple
+# of the count (3, 6, 9... for a count of 3).
 STREAK_RULE_KEYS = ("win", "lose", "play", "off")
 STREAK_RULE_MAX_MATCHES = 20
 STREAK_RULE_MAX_STARS = 5

@@ -10,7 +10,7 @@ Run from the project root:
 
 - Start server: `python run.py` (or `run.bat` on Windows). Env vars: `HOST`/`PORT` (default `127.0.0.1:5000`), `COOKIE_SECURE=1` adds `Secure` to the session cookie.
 - Reset an Admin password: `python run.py --reset-admin-password <USERNAME>`
-- Run tests: `node --test tests/`
+- Run tests: `node --test tests/*.test.js` (Node 22 no longer accepts a bare folder)
 - Run one test: `node --test --test-name-pattern="<name>" tests/drink-settlement.test.js`
 
 No Python dependencies, no Python tests, no build step, no linter config. Imports inside `power_ranking/` are relative (`from ..config import ...`), so run it as a package from the project root, not as loose scripts.

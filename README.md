@@ -19,7 +19,7 @@ The backend uses only the Python standard library, so there is nothing to instal
   Before you save, each player shows a preview of their new tier and stars. Saved matches are listed beside the form with full details.
 - **Drink orders**: several shops, each with its own menu of drinks, food and toppings in S/M/L sizes. You can record orders and export or import a shop's menu as JSON. Bills can be settled per person or per team.
 - **Players and users**: admins add, rename and delete players, and can give a player a special look and their own icon. The built-in looks (Diamond, GOAT, Chitken, Cursed) are fixed; admins can also create custom looks with a name, icon, 1–3 background colours, border and text colours, a glow and an effect (rainbow drift, sparkle or glitch), starting from a built-in one if they like. A player's own icon is chosen from every emoji (searchable, grouped). Admins also manage accounts, roles and pending sign-ups.
-- **Themes**: Light and Dark, both with a soft (neumorphic) look. Animations respect the system "reduce motion" setting.
+- **Themes**: Light and Dark, both in a Liquid Glass style: translucent, blurred panels over a soft colour background. Animations respect the system "reduce motion" setting, and the panels turn solid when the system asks for reduced transparency or the browser cannot blur.
 
 ## How the ranking works
 
@@ -45,6 +45,18 @@ The backend uses only the Python standard library, so there is nothing to instal
 
   Admins can change these under **Ranking → Streak rules**. A changed rule applies only to matches saved after the change; each saved match keeps the rules it was saved with.
 - **Recalculation.** Saved matches are the source of truth. Deleting a match recalculates the whole ranking from the remaining matches, keeping manual edits made by admins.
+
+## How a bill is split
+
+Under **Drink orders → Bill settlement**, each order goes to a team or is paid separately. Then:
+
+1. **Final bill** = original total + fee − discount. Every order's share of it (its *allocated price*) is proportional to its original price.
+2. People paying separately pay their allocated orders. The rest of the final bill is the **shared fund**.
+3. Each team's **budget** is its percentage of the shared fund. The percentages must add up to 100%.
+4. Each order in a team costs its allocated price × the team's percentage. The rest of the team's budget is shared **equally** by all its members, including guests who ordered nothing.
+5. A person pays their orders plus their equal share. A 0% team pays nothing. Every team needs at least one member.
+
+Amounts are worked out in whole đồng, and the left-over đồng go to the first members listed, so the amounts add up to the final bill exactly. Each person's amount is then rounded to the nearest 1.000 ₫ for collection.
 
 ## Requirements
 
@@ -122,7 +134,7 @@ run.py           Starts the server
 ## Running the tests
 
 ```bash
-node --test tests/
+node --test tests/*.test.js
 ```
 
 ## Troubleshooting

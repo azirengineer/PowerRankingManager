@@ -4774,6 +4774,332 @@
         inset 2px 2px 4px var(--inset-shadow-dark),
         inset -2px -2px 4px var(--inset-shadow-light);
     }
+
+    /* ========================================================
+       Liquid Glass
+       Translucent, blurred surfaces over a soft colour field,
+       lit by a bright rim on top. Comes last so it wins over
+       the surface rules above at equal specificity.
+       ======================================================== */
+
+    :root[data-theme="light"] {
+      --bg: #eef0f8;
+      --glass-blob-1: #8b7bff66;
+      --glass-blob-2: #5ac8fa59;
+      --glass-blob-3: #ff9fd04d;
+      --glass-blob-4: #ffd08a40;
+      --glass-bg: linear-gradient(145deg, #ffffff8c, #ffffff4d);
+      --glass-bg-strong: linear-gradient(145deg, #ffffffd9, #f6f6fdbf);
+      --glass-flat: #ffffffa6;
+      --glass-border: #ffffffb3;
+      --glass-rim: #ffffffe6;
+      --glass-rim-low: #ffffff4d;
+      --glass-shadow: 0 10px 34px #2a2e6a1f, 0 2px 6px #2a2e6a0f;
+      --glass-shadow-lg: 0 30px 80px #1d214f40, 0 6px 18px #1d214f1f;
+      --control-bg: linear-gradient(180deg, #ffffffc7, #ffffff75);
+      --control-bg-hover: linear-gradient(180deg, #ffffffeb, #ffffffa6);
+      --control-border: #ffffffcc;
+      --control-shadow: 0 2px 8px #2a2e6a14;
+      --field-bg: #ffffff8c;
+      --field-border: #ffffffd9;
+      --field-inset: inset 0 1px 3px #2a2e6a14;
+      --accent-glow: #5549c959;
+      --accent-ring: #5549c933;
+      --panel: #f4f5fbf2;
+      --card: #ffffff8c;
+      --th: #ffffff8c;
+      --line: #2a2e6a1a;
+      --surface-shadow-dark: #2a2e6a1a;
+      --surface-shadow-light: transparent;
+      --inset-shadow-dark: #2a2e6a14;
+      --inset-shadow-light: #ffffffb3;
+      --modal-surface: #f7f7fdd9;
+      --modal-border: #ffffffcc;
+      --modal-shadow: #1d214f40;
+    }
+
+    :root[data-theme="dark"] {
+      --bg: #07070b;
+      --glass-blob-1: #5b4dff59;
+      --glass-blob-2: #0fb5a83d;
+      --glass-blob-3: #d43dff33;
+      --glass-blob-4: #2f6bff2e;
+      --glass-bg: linear-gradient(145deg, #ffffff17, #ffffff08);
+      --glass-bg-strong: linear-gradient(145deg, #23232bdb, #16161cd1);
+      --glass-flat: #ffffff12;
+      --glass-border: #ffffff1f;
+      --glass-rim: #ffffff2e;
+      --glass-rim-low: #ffffff0a;
+      --glass-shadow: 0 12px 40px #00000066, 0 2px 8px #00000040;
+      --glass-shadow-lg: 0 30px 90px #000000a6, 0 8px 24px #00000066;
+      --control-bg: linear-gradient(180deg, #ffffff1f, #ffffff0d);
+      --control-bg-hover: linear-gradient(180deg, #ffffff2e, #ffffff14);
+      --control-border: #ffffff24;
+      --control-shadow: 0 2px 10px #00000052;
+      --field-bg: #00000040;
+      --field-border: #ffffff1a;
+      --field-inset: inset 0 1px 3px #00000059;
+      --accent-glow: #8b83f566;
+      --accent-ring: #8b83f540;
+      --panel: #16161cf2;
+      --card: #ffffff12;
+      --th: #ffffff0d;
+      --line: #ffffff17;
+      --surface-shadow-dark: #00000059;
+      --surface-shadow-light: transparent;
+      --inset-shadow-dark: #00000059;
+      --inset-shadow-light: #ffffff0a;
+      --modal-surface: #1d1d24d9;
+      --modal-border: #ffffff24;
+      --modal-shadow: #000000b3;
+    }
+
+    /* The colour field the glass refracts. Drawn on a fixed layer so it
+       stays put while the page scrolls. */
+    :root[data-theme],
+    :root[data-theme] body {
+      background: var(--bg);
+    }
+    /* Transparent body so the fixed layer below (z-index -1) is not
+       painted over by the body's own background. */
+    :root[data-theme] body { background: transparent; }
+    :root[data-theme] body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(42% 52% at 8% 12%, var(--glass-blob-1), transparent 70%),
+        radial-gradient(38% 46% at 92% 6%, var(--glass-blob-2), transparent 70%),
+        radial-gradient(46% 50% at 78% 92%, var(--glass-blob-3), transparent 70%),
+        radial-gradient(40% 44% at 22% 88%, var(--glass-blob-4), transparent 70%),
+        var(--bg);
+    }
+
+    /* Large surfaces: real glass, blurred and saturated. The settlement
+       setup panel opens fixed menus inside itself, and a backdrop filter
+       would make those menus position against the panel instead of the
+       screen, so it gets the frosted tint without the blur. */
+    :root[data-theme] .panel,
+    :root[data-theme] .sidebar,
+    :root[data-theme] .user-account-card,
+    :root[data-theme] .drink-bill-preview-dialog,
+    :root[data-theme] .drink-settlement-team {
+      border: 1px solid var(--glass-border);
+      background: var(--glass-bg);
+      box-shadow:
+        var(--glass-shadow),
+        inset 0 1px 0 var(--glass-rim),
+        inset 0 -1px 0 var(--glass-rim-low);
+    }
+    :root[data-theme] .panel:not(.settle-setup),
+    :root[data-theme] .sidebar,
+    :root[data-theme] .drink-bill-preview-dialog {
+      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      backdrop-filter: blur(24px) saturate(180%);
+    }
+    :root[data-theme] .panel,
+    :root[data-theme] .sidebar { border-radius: 22px; }
+
+    /* Floating layers: denser glass so text under them stays out of the way. */
+    :root[data-theme] .edit-modal,
+    :root[data-theme] .notice,
+    :root[data-theme] .user-action-menu .user-actions,
+    :root[data-theme] .drink-settlement-picker-options,
+    :root[data-theme] .emoji-picker,
+    :root[data-theme] .settle-chip-menu {
+      border: 1px solid var(--modal-border);
+      background: var(--glass-bg-strong);
+      -webkit-backdrop-filter: blur(30px) saturate(190%);
+      backdrop-filter: blur(30px) saturate(190%);
+      box-shadow:
+        var(--glass-shadow-lg),
+        inset 0 1px 0 var(--glass-rim);
+    }
+    :root[data-theme] .edit-modal { border-radius: 24px; }
+    :root[data-theme] .notice.error {
+      background: linear-gradient(145deg, color-mix(in srgb, var(--danger) 22%, transparent), transparent), var(--glass-bg-strong);
+    }
+    :root[data-theme] .notice.success {
+      background: linear-gradient(145deg, color-mix(in srgb, var(--accent-2) 24%, transparent), transparent), var(--glass-bg-strong);
+    }
+    :root[data-theme] .edit-modal-backdrop,
+    :root[data-theme] .emoji-picker-backdrop {
+      -webkit-backdrop-filter: blur(6px);
+      backdrop-filter: blur(6px);
+    }
+
+    /* Sticky bars inside a panel sit over scrolling content. */
+    :root[data-theme] .menu-toolbar {
+      background: var(--glass-bg-strong);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      backdrop-filter: blur(20px) saturate(180%);
+    }
+
+    /* Smaller cards: tinted glass with a rim, no blur of their own (they
+       already sit on a blurred panel). */
+    :root[data-theme] .rank-card,
+    :root[data-theme] .team-box,
+    :root[data-theme] .summary-rank,
+    :root[data-theme] .random-team,
+    :root[data-theme] .drink-shop-list-item {
+      border: 1px solid var(--glass-border);
+      background: var(--glass-bg);
+      box-shadow:
+        0 4px 16px var(--surface-shadow-dark),
+        inset 0 1px 0 var(--glass-rim);
+    }
+    :root[data-theme] .summary-rank.first-place {
+      background: linear-gradient(145deg, var(--first-place), transparent 70%), var(--glass-bg);
+    }
+
+    /* Controls: glossy pills. */
+    :root[data-theme] button {
+      border: 1px solid var(--control-border);
+      background: var(--control-bg);
+      color: var(--text);
+      box-shadow:
+        var(--control-shadow),
+        inset 0 1px 0 var(--glass-rim);
+      transition: background .2s ease, box-shadow .2s ease, transform .2s cubic-bezier(.2, .8, .3, 1.2);
+    }
+    :root[data-theme] button:hover {
+      background: var(--control-bg-hover);
+      transform: translateY(-1px);
+    }
+    :root[data-theme] button:active {
+      transform: scale(.97);
+      box-shadow:
+        var(--field-inset),
+        inset 0 1px 0 var(--glass-rim-low);
+    }
+    :root[data-theme] button:disabled {
+      box-shadow: none;
+      transform: none;
+    }
+
+    :root[data-theme] button.primary,
+    :root[data-theme] .tabs button.active,
+    :root[data-theme] .sidebar .tabs button.active {
+      border-color: color-mix(in srgb, var(--accent) 60%, #fff);
+      background:
+        linear-gradient(180deg, #ffffff47, #ffffff00 55%),
+        var(--accent);
+      color: var(--on-accent);
+      box-shadow:
+        0 6px 20px var(--accent-glow),
+        inset 0 1px 0 #ffffff80,
+        inset 0 -1px 0 #0000001f;
+    }
+    :root[data-theme] button.danger {
+      border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+      background:
+        linear-gradient(180deg, #ffffff26, #ffffff00),
+        color-mix(in srgb, var(--danger) 16%, transparent);
+      color: var(--danger);
+    }
+
+    :root[data-theme] .tabs button,
+    :root[data-theme] .sidebar .tabs button {
+      border-color: transparent;
+      background: transparent;
+      color: var(--muted);
+      box-shadow: none;
+    }
+    :root[data-theme] .tabs button:not(.active):hover,
+    :root[data-theme] .sidebar .tabs button:not(.active):hover {
+      border-color: var(--glass-border);
+      background: var(--glass-flat);
+      color: var(--text);
+      box-shadow: inset 0 1px 0 var(--glass-rim);
+    }
+
+    :root[data-theme] .password-toggle,
+    :root[data-theme] .password-toggle:hover {
+      border-color: transparent;
+      box-shadow: none;
+    }
+    :root[data-theme] .password-toggle { background: transparent; }
+    :root[data-theme] .password-toggle:hover { background: var(--hover); }
+
+    :root[data-theme] input:not([type="checkbox"]):not([type="radio"]),
+    :root[data-theme] select,
+    :root[data-theme] textarea,
+    :root[data-theme] .drink-settlement-team textarea,
+    :root[data-theme] #drink-settlement-form textarea {
+      border: 1px solid var(--field-border);
+      background: var(--field-bg);
+      color: var(--text);
+      box-shadow: var(--field-inset);
+    }
+    :root[data-theme] input:focus,
+    :root[data-theme] select:focus,
+    :root[data-theme] textarea:focus {
+      border-color: var(--accent);
+      box-shadow: var(--field-inset), 0 0 0 3px var(--accent-ring);
+    }
+    :root[data-theme] select option { background: var(--panel); color: var(--text); }
+
+    :root[data-theme] .table-wrap {
+      border: 1px solid var(--glass-border);
+      background: var(--glass-flat);
+      box-shadow: inset 0 1px 0 var(--glass-rim);
+    }
+    :root[data-theme] th { background: var(--th); }
+
+    :root[data-theme] .user-account-flag,
+    :root[data-theme] .user-account-status,
+    :root[data-theme] .badge,
+    :root[data-theme] .tier,
+    :root[data-theme] .summary-player,
+    :root[data-theme] .random-player {
+      border-color: var(--glass-border);
+      background: var(--control-bg);
+      box-shadow:
+        0 1px 4px var(--surface-shadow-dark),
+        inset 0 1px 0 var(--glass-rim);
+    }
+
+    :root[data-theme] .export-filename-control button,
+    :root[data-theme] .export-filename-control button:hover {
+      background: var(--control-bg);
+      box-shadow: inset 0 1px 0 var(--glass-rim);
+    }
+
+    /* No glass where it can't be drawn, or where the user asked for less
+       transparency: the same layout on near-solid surfaces. */
+    @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+      :root[data-theme] .panel,
+      :root[data-theme] .sidebar,
+      :root[data-theme] .edit-modal,
+      :root[data-theme] .notice,
+      :root[data-theme] .menu-toolbar,
+      :root[data-theme] .user-action-menu .user-actions,
+      :root[data-theme] .drink-settlement-picker-options,
+      :root[data-theme] .emoji-picker,
+      :root[data-theme] .settle-chip-menu { background: var(--panel); }
+    }
+    @media (prefers-reduced-transparency: reduce) {
+      :root[data-theme] .panel,
+      :root[data-theme] .sidebar,
+      :root[data-theme] .edit-modal,
+      :root[data-theme] .notice,
+      :root[data-theme] .menu-toolbar,
+      :root[data-theme] .user-action-menu .user-actions,
+      :root[data-theme] .drink-settlement-picker-options,
+      :root[data-theme] .emoji-picker,
+      :root[data-theme] .settle-chip-menu {
+        background: var(--panel);
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      :root[data-theme] button { transition: none; }
+      :root[data-theme] button:hover,
+      :root[data-theme] button:active { transform: none; }
+    }
   `;
 
   function loadViewState() {

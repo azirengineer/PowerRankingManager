@@ -19,7 +19,7 @@ The backend uses only the Python standard library, so there is nothing to instal
   Before you save, each player shows a preview of their new tier and stars. Saved matches are listed beside the form with full details.
 - **Drink orders**: several shops, each with its own menu of drinks, food and toppings in S/M/L sizes. You can record orders and export or import a shop's menu as JSON. Bills can be settled per person or per team.
 - **Players and users**: admins add, rename and delete players, and can give a player a special look and their own icon. The built-in looks (Diamond, GOAT, Chitken, Cursed) are fixed; admins can also create custom looks with a name, icon, 1–3 background colours, border and text colours, a glow and an effect (rainbow drift, sparkle or glitch), starting from a built-in one if they like. A player's own icon is chosen from every emoji (searchable, grouped). Admins also manage accounts, roles and pending sign-ups.
-- **Themes**: Light and Dark, both with a soft (neumorphic) look. Animations respect the system "reduce motion" setting.
+- **Themes**: Light and Dark, both in a Liquid Glass style: translucent, blurred panels over a soft colour background. Animations respect the system "reduce motion" setting, and the panels turn solid when the system asks for reduced transparency or the browser cannot blur.
 
 ## How the ranking works
 

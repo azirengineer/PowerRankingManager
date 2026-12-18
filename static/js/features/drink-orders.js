@@ -1308,6 +1308,23 @@
   // The settlement setup of each shop is kept in this browser (localStorage),
   // so a reload (F5) does not lose fee, discount, teams and assignments.
   const DRINK_SETTLEMENT_STORAGE_KEY = "power-ranking-drink-settlement";
+  // Team counts offered by the settlement picker. Only the picker uses this:
+  // drafts, saved setups and the calculation accept any number of teams.
+  const DRINK_SETTLEMENT_TEAM_CHOICES = [1, 2, 3, 4];
+
+  function isDrinkSettlementTeamCount(value) {
+    return Number.isSafeInteger(value) && value >= 1;
+  }
+
+  function blankDrinkSettlementTeam(percentage = "0") {
+    return { percentage, orderedMembers: [], orderIds: [], extraMembers: "" };
+  }
+
+  // Grows the draft's team list so it has at least "count" teams.
+  function ensureDrinkSettlementTeams(draft, count) {
+    while (draft.teams.length < count) draft.teams.push(blankDrinkSettlementTeam());
+    return draft;
+  }
 
   function loadDrinkSettlementDrafts() {
     try {
@@ -1318,12 +1335,16 @@
         const draft = drinkSettlementDraft(shopId);
         const text = item => (typeof item === "string" || typeof item === "number" ? String(item) : null);
         const ids = list => (Array.isArray(list) ? list.map(text).filter(Boolean) : []);
-        if ([1, 2, 3, 4].includes(Number(value.teamCount))) draft.teamCount = Number(value.teamCount);
+        if (isDrinkSettlementTeamCount(Number(value.teamCount))) {
+          draft.teamCount = Number(value.teamCount);
+          ensureDrinkSettlementTeams(draft, draft.teamCount);
+        }
         if (text(value.fee) !== null) draft.fee = text(value.fee);
         if (text(value.discount) !== null) draft.discount = text(value.discount);
         draft.standaloneOrderIds = ids(value.standaloneOrderIds);
-        (Array.isArray(value.teams) ? value.teams : []).slice(0, 4).forEach((team, index) => {
+        (Array.isArray(value.teams) ? value.teams : []).forEach((team, index) => {
           if (!team || typeof team !== "object") return;
+          ensureDrinkSettlementTeams(draft, index + 1);
           if (text(team.percentage) !== null) draft.teams[index].percentage = text(team.percentage);
           draft.teams[index].orderIds = ids(team.orderIds);
           if (typeof team.extraMembers === "string") draft.teams[index].extraMembers = team.extraMembers;
@@ -1375,10 +1396,9 @@
         // Assignment is per order: a person's orders can go to different places.
         standaloneOrderIds: [],
         teams: [
-          { percentage: "50", orderedMembers: [], orderIds: [], extraMembers: "" },
-          { percentage: "50", orderedMembers: [], orderIds: [], extraMembers: "" },
-          { percentage: "0", orderedMembers: [], orderIds: [], extraMembers: "" },
-          { percentage: "0", orderedMembers: [], orderIds: [], extraMembers: "" }
+          blankDrinkSettlementTeam("50"),
+          blankDrinkSettlementTeam("50"),
+          ...DRINK_SETTLEMENT_TEAM_CHOICES.slice(2).map(() => blankDrinkSettlementTeam())
         ]
       });
     }
@@ -1463,9 +1483,10 @@
     return points / 100;
   }
 
-  function evenSettlementPercentages(count) {
+  // One value per team in the draft: the first "count" share 100%, the rest 0.
+  function evenSettlementPercentages(count, length = count) {
     const base = Math.floor(10000 / count);
-    return Array.from({ length: 4 }, (_, index) => {
+    return Array.from({ length: Math.max(count, length) }, (_, index) => {
       if (index >= count) return "0";
       const points = base + (index === 0 ? 10000 - base * count : 0);
       return String(points / 100);
@@ -1602,7 +1623,7 @@
             <div class="settle-block-head">
               <h3>Teams</h3>
               <div class="settle-team-count" role="radiogroup" aria-label="Number of teams">
-                ${[1, 2, 3, 4].map(count => `
+                ${DRINK_SETTLEMENT_TEAM_CHOICES.map(count => `
                   <button type="button" role="radio" aria-checked="${count === teamCount}"
                     class="${count === teamCount ? "active" : ""}"
                     data-action="settle-team-count" data-count="${count}">${count}</button>
@@ -1755,10 +1776,11 @@
           <span class="settle-explain-sub">fees, rounding &amp; team budgets</span>
         </summary>
         <div class="settle-explain-body">
-          <p>The final bill (original + fee − discount) is allocated to each product in proportion to its
-            original price. People paying separately pay their allocated products. Each team gets its
-            percentage of the remaining pool; its allocated products are deducted and what is left is shared
-            equally by all members, including guests without orders. Each payable amount is rounded to the
+          <p>The final bill (original + fee − discount) is allocated to each order in proportion to its
+            original price. People paying separately pay their allocated orders. Each team gets its
+            percentage of the remaining pool as its budget. Each of the team's orders costs its allocated
+            price × the team's percentage; what is left of the budget is shared equally by all members,
+            including guests without orders. A 0% team pays nothing. Each payable amount is rounded to the
             nearest 1.000 ₫ (half up), so the sum may differ slightly from the final bill.</p>
           <dl class="settle-explain-stats">
             <div><dt>Allocation ratio</dt><dd>${result.finalBill} / ${result.productTotal}
@@ -1983,7 +2005,8 @@
 
   function setDrinkSettlementTeamCount(count) {
     const draft = drinkSettlementDraft(activeDrinkShopId);
-    if (![1, 2, 3, 4].includes(count) || count === Number(draft.teamCount)) return;
+    if (!isDrinkSettlementTeamCount(count) || count === Number(draft.teamCount)) return;
+    ensureDrinkSettlementTeams(draft, count);
     // Members of removed teams go back to "Not assigned".
     draft.teams.forEach((team, index) => {
       if (index >= count) {
@@ -1993,14 +2016,14 @@
       }
     });
     draft.teamCount = count;
-    evenSettlementPercentages(count).forEach((value, index) => {
+    evenSettlementPercentages(count, draft.teams.length).forEach((value, index) => {
       draft.teams[index].percentage = value;
     });
   }
 
   function evenSplitDrinkSettlement() {
     const draft = drinkSettlementDraft(activeDrinkShopId);
-    evenSettlementPercentages(Number(draft.teamCount)).forEach((value, index) => {
+    evenSettlementPercentages(Number(draft.teamCount), draft.teams.length).forEach((value, index) => {
       draft.teams[index].percentage = value;
     });
   }
@@ -2030,12 +2053,32 @@
       .join("\n");
   }
 
+  // Splits one shop's bill. Money is in whole đồng (menu prices are thousands).
+  //
+  //   A  original total: sum of quantity × unit price of every order
+  //   B  final bill: A + fee − discount
+  //   newprice   each order's share of B, in proportion to its original price
+  //   separate   people paying their own orders pay exactly their newprice
+  //   C  shared fund: B − everything paid separately
+  //   team j     budget = C × percent_j
+  //              lastprice of each of its orders = newprice × percent_j
+  //              remaining = budget − sum of its lastprices, split equally
+  //              among all its members (members without orders included)
+  //   person     pays the lastprices of their orders + their equal share
+  //
+  // Every step is rounded to whole đồng with deterministic largest-remainder
+  // allocation, so the people's totals add up to B exactly. Each person's
+  // payable amount is then rounded to 1.000 ₫ for collection.
   function calculateDrinkSettlement(shopId, draft) {
     const drinkShop = state.drink_shop;
     const shop = drinkShop.shops.find(item => item.id === shopId);
     if (!shop) throw new Error("Shop was not found.");
-    if (![1, 2, 3, 4].includes(Number(draft.teamCount))) {
-      throw new Error("The number of teams must be between 1 and 4.");
+    const teamCount = Number(draft.teamCount);
+    if (!Number.isSafeInteger(teamCount) || teamCount < 0) {
+      throw new Error("The number of teams must be a whole number.");
+    }
+    if (!Array.isArray(draft.teams) || draft.teams.length < teamCount) {
+      throw new Error("Settings are missing for some teams.");
     }
     const orderLines = drinkShop.orders
       .filter(order => order.shop_id === shopId)
@@ -2106,12 +2149,12 @@
     if (discount > totalWithFees) {
       throw new Error("Discount cannot be greater than B (total with fees).");
     }
-    const teamCount = Number(draft.teamCount);
     const byOrder = Array.isArray(draft.standaloneOrderIds);
     const teams = draft.teams.slice(0, teamCount).map((team, index) => {
       const percentage = Number(team.percentage);
       const percentagePoints = Math.round(percentage * 100);
-      if (!Number.isFinite(percentage) || percentage < 0 || percentage > 100
+      if (String(team.percentage ?? "").trim() === ""
+        || !Number.isFinite(percentage) || percentage < 0 || percentage > 100
         || !Number.isSafeInteger(percentagePoints)
         // Tolerance, not ===: in floating point 33.34 * 100 is 3333.9999999999995.
         || Math.abs(percentagePoints - percentage * 100) > 1e-6) {
@@ -2129,12 +2172,12 @@
       }
       // Per-order mode: ordered members come from the orders assigned to the team.
       const members = byOrder ? [] : [...team.orderedMembers, ...extraMembers];
-      if (!byOrder && !members.length && percentage > 0) {
-        throw new Error(`Enter at least one member for Team ${index + 1} with a non-zero percentage.`);
+      if (!byOrder && !members.length) {
+        throw new Error(`Team ${index + 1} has no members. Every team needs at least one member.`);
       }
       return { index, percentage, percentagePoints, members, extraMembers };
     });
-    if (teams.reduce((sum, team) => sum + team.percentagePoints, 0) !== 10000) {
+    if (teams.length && teams.reduce((sum, team) => sum + team.percentagePoints, 0) !== 10000) {
       throw new Error("Team percentages must total exactly 100%.");
     }
 
@@ -2173,8 +2216,8 @@
           guests.add(key);
         });
         team.members = [...peopleFor(team.index), ...team.extraMembers];
-        if (!team.members.length && team.percentage > 0) {
-          throw new Error(`Enter at least one member for Team ${team.index + 1} with a non-zero percentage.`);
+        if (!team.members.length) {
+          throw new Error(`Team ${team.index + 1} has no members. Every team needs at least one member.`);
         }
       });
       standaloneNames = peopleFor("standalone");
@@ -2206,45 +2249,55 @@
       }
     }
 
-    // What each separately-paying person ordered, counting only the orders
-    // they pay separately.
+    // Steps 1–3: B, and each order's newprice. B is split over every order,
+    // separate ones included, by original price; the newprices add up to B.
+    const finalBill = totalWithFees - discount;
+    const newPrices = allocateDrinkRatioAmounts(
+      orderLines.map(line => line.amount),
+      finalBill,
+      productTotal,
+      finalBill
+    );
+
+    // Step 4: separate payments and the shared fund C. A separate payer pays
+    // exactly the newprice of the orders they pay separately.
     const separateOrders = new Map();
     orderLines.forEach((line, lineIndex) => {
       if (lineAssignments[lineIndex] !== "standalone") return;
       const key = line.person.toLocaleLowerCase("vi");
-      const entry = separateOrders.get(key) || { amount: 0, quantity: 0, products: [] };
+      const entry = separateOrders.get(key)
+        || { amount: 0, newPrice: 0, quantity: 0, products: [] };
       entry.amount += line.amount;
+      entry.newPrice += newPrices[lineIndex];
       entry.quantity += line.quantity;
       entry.products.push(line.product);
       separateOrders.set(key, entry);
     });
-
-    const finalBill = totalWithFees - discount;
-    const allocationRatio = finalBill / productTotal;
-    const privateOriginalTotals = standaloneNames.map(name => (
-      separateOrders.get(name.toLocaleLowerCase("vi"))?.amount || 0
-    ));
-    const privateOriginalTotal = privateOriginalTotals.reduce((sum, amount) => sum + amount, 0);
-    const privateTotal = roundDrinkRatio(privateOriginalTotal, finalBill, productTotal);
-    const privateBills = allocateDrinkRatioAmounts(
-      privateOriginalTotals,
-      finalBill,
-      productTotal,
-      privateTotal
-    );
-    const privatePeople = standaloneNames.map((name, index) => {
+    const privatePeople = standaloneNames.map(name => {
       const person = separateOrders.get(name.toLocaleLowerCase("vi"));
       return {
         name,
         quantity: person.quantity,
         products: person.products,
         originalTotal: person.amount,
-        productCost: privateBills[index],
-        total: privateBills[index],
-        roundedTotal: roundDrinkBillToThousands(privateBills[index])
+        productCost: person.newPrice,
+        total: person.newPrice,
+        roundedTotal: roundDrinkBillToThousands(person.newPrice)
       };
     });
+    const privateOriginalTotal = privatePeople.reduce((sum, person) => sum + person.originalTotal, 0);
+    const privateTotal = privatePeople.reduce((sum, person) => sum + person.total, 0);
     const teamPool = finalBill - privateTotal;
+    const sharedLineCount = lineAssignments.filter(assignment => assignment !== "standalone").length;
+    if (!teams.length && (sharedLineCount || teamPool)) {
+      throw new Error("Add at least one team to share the orders that are not paid separately.");
+    }
+
+    // Steps 5–8, for every team. Budgets split C by percentage (they add up
+    // to C). An order's lastprice is its newprice × the team's percentage,
+    // which equals C × percent × (newprice / C): every shared order, those of
+    // 0% teams included, counts in that C. What the team's budget does not
+    // spend on its own orders is shared equally by all its members.
     const teamBudgets = allocateDrinkAmount(
       teamPool,
       teams.map(team => team.percentagePoints)
@@ -2253,26 +2306,34 @@
       teamBudgets[index] - floorDrinkRatio(teamPool, team.percentagePoints, 10000)
     ));
     const settledTeams = teams.map((team, index) => {
-      const teamLines = orderLines.filter((_, lineIndex) => lineAssignments[lineIndex] === team.index);
-      const originalTeamProductTotal = teamLines.reduce((sum, line) => sum + line.amount, 0);
-      const teamProductTotal = roundDrinkRatio(
-        originalTeamProductTotal,
-        teamBudgets[index],
-        productTotal
+      const budget = teamBudgets[index];
+      const lineIndexes = orderLines
+        .map((_, lineIndex) => lineIndex)
+        .filter(lineIndex => lineAssignments[lineIndex] === team.index);
+      const teamLines = lineIndexes.map(lineIndex => orderLines[lineIndex]);
+      const teamNewPrices = lineIndexes.map(lineIndex => newPrices[lineIndex]);
+      const adjustedOrderTotal = teamNewPrices.reduce((sum, amount) => sum + amount, 0);
+      // Rounded once for the team, then spread over its orders. Never more
+      // than the budget: the exact value is at most the exact budget, and
+      // the two are rounded separately.
+      const orderTotal = Math.min(
+        roundDrinkRatio(adjustedOrderTotal, team.percentagePoints, 10000),
+        budget
       );
-      const allocatedProducts = allocateDrinkRatioAmounts(
-        teamLines.map(line => line.amount),
-        teamBudgets[index],
-        productTotal,
-        teamProductTotal
+      const lastPrices = allocateDrinkRatioAmounts(
+        teamNewPrices,
+        team.percentagePoints,
+        10000,
+        orderTotal
       );
       const memberProductTotals = new Map();
       teamLines.forEach((line, lineIndex) => {
         const key = line.person.toLocaleLowerCase("vi");
-        memberProductTotals.set(key, (memberProductTotals.get(key) || 0) + allocatedProducts[lineIndex]);
+        memberProductTotals.set(key, (memberProductTotals.get(key) || 0) + lastPrices[lineIndex]);
       });
-      const sharedCost = teamBudgets[index] - teamProductTotal;
-      const memberShares = allocateDrinkAmount(sharedCost, team.members.map(() => 1));
+      const remaining = budget - orderTotal;
+      // Equal shares; leftover đồng go one each to the first members listed.
+      const memberShares = allocateDrinkAmount(remaining, team.members.map(() => 1));
       const orderPeople = new Map(teamLines.reduce((entries, line) => {
         const key = line.person.toLocaleLowerCase("vi");
         const person = entries.get(key) || {
@@ -2303,24 +2364,32 @@
           roundedTotal: roundDrinkBillToThousands(productCost + memberShare)
         };
       });
-      const memberTotal = people.reduce((sum, person) => sum + person.total, 0);
-      if (memberTotal !== teamBudgets[index]) {
+      if (people.reduce((sum, person) => sum + person.total, 0) !== budget) {
         throw new Error(`Team ${index + 1} allocations do not reconcile to its budget.`);
       }
       return {
         index,
         percentage: team.percentage,
-        budget: teamBudgets[index],
-        productTotal: teamProductTotal,
-        sharedCost,
+        budget,
+        adjustedOrderTotal,
+        productTotal: orderTotal,
+        sharedCost: remaining,
         budgetRoundingAdjustment: teamBudgetAdjustments[index],
-        productRoundingAdjustment: teamProductTotal
-          - floorDrinkRatio(originalTeamProductTotal, teamBudgets[index], productTotal),
-        memberShareRemainder: sharedCost % (team.members.length || 1),
+        productRoundingAdjustment: orderTotal
+          - floorDrinkRatio(adjustedOrderTotal, team.percentagePoints, 10000),
+        memberShareRemainder: remaining % (team.members.length || 1),
         people
       };
     });
-    const settledTotal = privatePeople.reduce((sum, person) => sum + person.total, 0)
+
+    // Step 9 and the checks: every đồng of B is paid by someone, once.
+    if (newPrices.reduce((sum, amount) => sum + amount, 0) !== finalBill
+      || privateTotal + teamPool !== finalBill
+      || teamBudgets.reduce((sum, amount) => sum + amount, 0) !== teamPool
+      || settledTeams.reduce((sum, team) => sum + team.productTotal + team.sharedCost, 0) !== teamPool) {
+      throw new Error("The bill split does not reconcile to the final bill.");
+    }
+    const settledTotal = privateTotal
       + settledTeams.reduce(
         (sum, team) => sum + team.people.reduce((memberSum, person) => memberSum + person.total, 0),
         0
@@ -2348,7 +2417,14 @@
       totalWithFees,
       discount,
       finalBill,
-      allocationRatio,
+      allocationRatio: finalBill / productTotal,
+      orders: orderLines.map((line, lineIndex) => ({
+        id: line.id,
+        person: line.person,
+        originalTotal: line.amount,
+        newPrice: newPrices[lineIndex],
+        assignment: lineAssignments[lineIndex]
+      })),
       privateTotal,
       privateRoundingAdjustment: privateTotal
         - floorDrinkRatio(privateOriginalTotal, finalBill, productTotal),

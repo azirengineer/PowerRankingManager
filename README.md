@@ -46,6 +46,18 @@ The backend uses only the Python standard library, so there is nothing to instal
   Admins can change these under **Ranking → Streak rules**. A changed rule applies only to matches saved after the change; each saved match keeps the rules it was saved with.
 - **Recalculation.** Saved matches are the source of truth. Deleting a match recalculates the whole ranking from the remaining matches, keeping manual edits made by admins.
 
+## How a bill is split
+
+Under **Drink orders → Bill settlement**, each order goes to a team or is paid separately. Then:
+
+1. **Final bill** = original total + fee − discount. Every order's share of it (its *allocated price*) is proportional to its original price.
+2. People paying separately pay their allocated orders. The rest of the final bill is the **shared fund**.
+3. Each team's **budget** is its percentage of the shared fund. The percentages must add up to 100%.
+4. Each order in a team costs its allocated price × the team's percentage. The rest of the team's budget is shared **equally** by all its members, including guests who ordered nothing.
+5. A person pays their orders plus their equal share. A 0% team pays nothing. Every team needs at least one member.
+
+Amounts are worked out in whole đồng, and the left-over đồng go to the first members listed, so the amounts add up to the final bill exactly. Each person's amount is then rounded to the nearest 1.000 ₫ for collection.
+
 ## Requirements
 
 - Python 3.9 or newer.
@@ -122,7 +134,7 @@ run.py           Starts the server
 ## Running the tests
 
 ```bash
-node --test tests/
+node --test tests/*.test.js
 ```
 
 ## Troubleshooting

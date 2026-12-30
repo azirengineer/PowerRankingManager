@@ -253,6 +253,7 @@
               </tbody>
             </table>
           </div>
+          ${drinkOrderSummaryMarkup(summarizeDrinkOrderItems(activeShopOrders, shop?.menu || []))}
         ` : `<p class="muted">No orders have been added yet.</p>`}
       </section>
       </div>
@@ -871,6 +872,100 @@
   function autoSizeDrinkOrderNote(textarea) {
     textarea.style.height = "auto";
     textarea.style.height = `${textarea.scrollHeight}px`;
+  }
+
+  // A note as shown and compared: trimmed, inner spaces collapsed.
+  function drinkOrderNoteText(note) {
+    return String(note || "").replace(/\s+/g, " ").trim();
+  }
+
+  const DRINK_SIZE_ORDER = { S: 0, M: 1, L: 2 };
+
+  // Counts what to order from the shop: one row per item, size, set of
+  // toppings and note. Orders without a note are merged; orders with a
+  // note are merged only with orders whose note is the same (ignoring case
+  // and extra spaces), so a special request is never lost in a total.
+  // Orders whose item is no longer on the menu are skipped, as in the
+  // orders table.
+  function summarizeDrinkOrderItems(orders, menu) {
+    const menuById = new Map(menu.map(item => [item.id, item]));
+    const categoryOrder = new Map(DRINK_ORDER_CATEGORIES.map(([id], index) => [id, index]));
+    const rows = new Map();
+    orders.forEach(order => {
+      const item = menuById.get(order.item_id);
+      if (!item) return;
+      const toppings = (order.topping_ids || [])
+        .map(id => menuById.get(id))
+        .filter(Boolean)
+        .sort((a, b) => a.name.localeCompare(b.name, "vi") || a.id.localeCompare(b.id));
+      const size = item.category === "topping" ? "" : String(order.size || "");
+      const note = drinkOrderNoteText(order.note);
+      const key = [
+        item.id,
+        size,
+        toppings.map(topping => topping.id).join(","),
+        note.toLocaleLowerCase("vi")
+      ].join("|");
+      const quantity = Number(order.quantity) || 0;
+      const person = String(order.person || "").trim();
+      const row = rows.get(key) || {
+        key,
+        itemId: item.id,
+        name: item.name,
+        category: item.category,
+        size,
+        toppings: toppings.map(topping => topping.name),
+        note,
+        quantity: 0,
+        people: []
+      };
+      row.quantity += quantity;
+      const entry = row.people.find(existing => (
+        existing.name.toLocaleLowerCase("vi") === person.toLocaleLowerCase("vi")
+      ));
+      if (entry) entry.quantity += quantity;
+      else row.people.push({ name: person, quantity });
+      rows.set(key, row);
+    });
+    return [...rows.values()].sort((a, b) => (
+      (categoryOrder.get(a.category) ?? 99) - (categoryOrder.get(b.category) ?? 99)
+      || a.name.localeCompare(b.name, "vi")
+      || (DRINK_SIZE_ORDER[a.size] ?? 9) - (DRINK_SIZE_ORDER[b.size] ?? 9)
+      || a.toppings.join(", ").localeCompare(b.toppings.join(", "), "vi")
+      || (a.note ? 1 : 0) - (b.note ? 1 : 0)
+      || a.note.localeCompare(b.note, "vi")
+    ));
+  }
+
+  function drinkOrderSummaryMarkup(rows) {
+    if (!rows.length) return "";
+    const items = rows.reduce((sum, row) => sum + row.quantity, 0);
+    return `
+      <details class="drink-order-summary" open>
+        <summary>
+          <span class="drink-order-summary-title">Item summary</span>
+          <span class="drink-order-summary-sub">${rows.length} line(s) · ${items} item(s)</span>
+        </summary>
+        <div class="table-wrap drink-order-summary-table">
+          <table>
+            <thead><tr><th>Item</th><th>Toppings</th><th>Note</th><th>Qty</th><th>Ordered by</th></tr></thead>
+            <tbody>
+              ${rows.map(row => `
+                <tr>
+                  <td>${escapeHtml(row.name)}${row.size ? ` (${escapeHtml(row.size)})` : ""}</td>
+                  <td>${row.toppings.length ? row.toppings.map(escapeHtml).join(", ") : "—"}</td>
+                  <td>${row.note ? `<span class="drink-order-note">📝 ${escapeHtml(row.note)}</span>` : "—"}</td>
+                  <td class="drink-order-summary-qty">${row.quantity}</td>
+                  <td class="drink-order-summary-people">${row.people.map(person => (
+                    `${escapeHtml(person.name)}${person.quantity > 1 ? ` ×${person.quantity}` : ""}`
+                  )).join(", ")}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    `;
   }
 
   function normalizeDrinkSearch(value) {
@@ -2133,6 +2228,7 @@
             ? ` + ${toppings.map(item => item.name).join(", ")}`
             : ""}`,
           quantity,
+          note: drinkOrderNoteText(order.note),
           amount
         };
       });
@@ -2434,6 +2530,9 @@
       orders: orderLines.map((line, lineIndex) => ({
         id: line.id,
         person: line.person,
+        product: line.product,
+        quantity: line.quantity,
+        note: line.note,
         originalTotal: line.amount,
         newPrice: newPrices[lineIndex],
         assignment: lineAssignments[lineIndex]
@@ -2501,8 +2600,33 @@
   // Someone who appears in several groups is listed once, with the sum of
   // their amounts: in the lowest-numbered team they belong to, or under
   // individual orders only when they are in no team.
+  // What a person ordered, at menu price (before fee, discount and the team
+  // split), for the bill's detail lines. Identical orders (same item, size,
+  // toppings and note) are merged into one line with their quantity.
+  function drinkBillOrderDetails(orders, name) {
+    const key = String(name).trim().toLocaleLowerCase("vi");
+    const lines = new Map();
+    let count = 0;
+    (orders || []).forEach(order => {
+      if (String(order.person).trim().toLocaleLowerCase("vi") !== key) return;
+      count += 1;
+      const note = drinkOrderNoteText(order.note);
+      const lineKey = `${order.product}|${note.toLocaleLowerCase("vi")}`;
+      const line = lines.get(lineKey) || { product: order.product, note, quantity: 0, amount: 0 };
+      line.quantity += Number(order.quantity) || 0;
+      line.amount += Number(order.originalTotal) || 0;
+      lines.set(lineKey, line);
+    });
+    return { count, lines: [...lines.values()] };
+  }
+
+  function drinkBillDetailLabel(line) {
+    return `${line.product}${line.quantity > 1 ? ` ×${line.quantity}` : ""}${line.note ? ` (${line.note})` : ""}`;
+  }
+
   function drinkBillPreviewSections(result, labels = drinkBillLabels()) {
     const sections = [];
+    const teamLabel = index => labels.teams[index] || DRINK_BILL_DEFAULT_HEADINGS.team(index + 1);
     const payable = people => people.reduce((sum, person) => sum + (person.roundedTotal || 0), 0);
     const teams = [...result.teams].sort((a, b) => a.index - b.index);
     const keyOf = person => String(person.name).trim().toLocaleLowerCase("vi");
@@ -2521,7 +2645,7 @@
       entry.parts.push({ label, amount: person.roundedTotal || 0 });
       group.set(keyOf(person), entry);
     };
-    teams.forEach(team => team.people.forEach(person => add(person, labels.teams[team.index])));
+    teams.forEach(team => team.people.forEach(person => add(person, teamLabel(team.index))));
     result.privatePeople.forEach(person => add(person, labels.individual));
     const individual = [...groups.get("individual").values()];
     if (individual.length) {
@@ -2534,21 +2658,30 @@
       if (!people.some(person => person.roundedTotal > 0)) return;
       sections.push({
         key: `team-${team.index}`,
-        title: labels.teams[team.index],
+        title: teamLabel(team.index),
         percentage: team.percentage,
         people,
         total: payable(people)
       });
     });
-    // Numbering (for the prefix) runs across the whole bill.
+    // Numbering (for the prefix) runs across the whole bill. Someone with
+    // more than one order also gets the list of what they ordered.
     let number = 0;
-    sections.forEach(section => section.people.forEach(person => { person.number = ++number; }));
+    sections.forEach(section => section.people.forEach(person => {
+      person.number = ++number;
+      const details = drinkBillOrderDetails(result.orders, person.name);
+      person.items = details.count > 1 ? details.lines : [];
+    }));
     return sections;
   }
 
+  const DRINK_BILL_ITEMS_NOTE = "Item prices are menu prices, before fee, discount and team split.";
+
   function buildDrinkBillPreviewMarkdown(result, prefix = "", labels = drinkBillLabels()) {
     const amount = value => Number(value).toLocaleString("vi-VN");
-    return drinkBillPreviewSections(result, labels).map(section => [
+    const sections = drinkBillPreviewSections(result, labels);
+    const hasItems = sections.some(section => section.people.some(person => person.items.length));
+    return sections.map(section => [
       `### ${escapeDrinkBillMarkdown(section.title)}${section.percentage !== undefined ? `: ${section.percentage}%` : ""}`,
       ...section.people.map(person => {
         const identifier = prefix ? `${escapeDrinkBillMarkdown(prefix)}${person.number} - ` : "";
@@ -2556,9 +2689,12 @@
         const breakdown = person.parts.length > 1
           ? ` (${person.parts.map(part => `${escapeDrinkBillMarkdown(part.label)}: ${amount(part.amount)}`).join(" + ")})`
           : "";
-        return `+ ${identifier}${escapeDrinkBillMarkdown(person.name)} - **${formatVnd(person.roundedTotal)}**${breakdown}`;
+        const items = person.items.map(line => (
+          `\n    - ${escapeDrinkBillInline(drinkBillDetailLabel(line))}: ${amount(line.amount)}`
+        )).join("");
+        return `+ ${identifier}${escapeDrinkBillMarkdown(person.name)} - **${formatVnd(person.roundedTotal)}**${breakdown}${items}`;
       })
-    ].join("\n")).join("\n\n");
+    ].join("\n")).concat(hasItems ? [`_${DRINK_BILL_ITEMS_NOTE}_`] : []).join("\n\n");
   }
 
   // On screen: the same content as the Markdown, drawn directly (bold amount,
@@ -2566,7 +2702,9 @@
   function drinkBillPreviewHtml(result, prefix = "") {
     const amount = value => Number(value).toLocaleString("vi-VN");
     const labels = drinkBillLabels(drinkBillHeadingSettingsGet());
-    return drinkBillPreviewSections(result, labels).map(section => `
+    const sections = drinkBillPreviewSections(result, labels);
+    const hasItems = sections.some(section => section.people.some(person => person.items.length));
+    return sections.map(section => `
       <section class="drink-bill-group">
         <h3>
           <button type="button" class="drink-bill-heading-btn" data-action="edit-bill-heading"
@@ -2584,11 +2722,16 @@
                 ? ` <span class="drink-bill-breakdown">(${person.parts.map(part => (
                   `${escapeHtml(part.label)}: ${amount(part.amount)}`
                 )).join(" + ")})</span>`
-                : ""}</li>
+                : ""}${person.items.length ? `
+                <ul class="drink-bill-items">
+                  ${person.items.map(line => `
+                    <li>${escapeHtml(drinkBillDetailLabel(line))}: ${amount(line.amount)}</li>
+                  `).join("")}
+                </ul>` : ""}</li>
           `).join("")}
         </ul>
       </section>
-    `).join("");
+    `).join("") + (hasItems ? `<p class="drink-bill-items-note">${escapeHtml(DRINK_BILL_ITEMS_NOTE)}</p>` : "");
   }
 
   function drinkBillPreviewSummary(result) {
@@ -2643,6 +2786,16 @@
       }
     });
     input.addEventListener("blur", () => finish(true));
+  }
+
+  // For text inside a detail line: only what would change the formatting
+  // mid-line is escaped, so (M), + and . stay readable when the bill is
+  // pasted into a chat that shows Markdown as plain text.
+  function escapeDrinkBillInline(value) {
+    return String(value)
+      .replace(/\\/g, "\\\\")
+      .replace(/([`*_\[\]])/g, "\\$1")
+      .replace(/[\r\n]+/g, " ");
   }
 
   function escapeDrinkBillMarkdown(value) {

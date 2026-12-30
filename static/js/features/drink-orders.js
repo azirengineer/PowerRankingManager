@@ -946,6 +946,9 @@
           <span class="drink-order-summary-title">Item summary</span>
           <span class="drink-order-summary-sub">${rows.length} line(s) · ${items} item(s)</span>
         </summary>
+        <div class="drink-order-summary-tools">
+          <button type="button" data-action="preview-drink-order-summary">Preview Markdown</button>
+        </div>
         <div class="table-wrap drink-order-summary-table">
           <table>
             <thead><tr><th>Item</th><th>Toppings</th><th>Note</th><th>Qty</th><th>Ordered by</th></tr></thead>
@@ -966,6 +969,123 @@
         </div>
       </details>
     `;
+  }
+
+  function drinkOrderSummaryItemLabel(row) {
+    return `${row.name}${row.size ? ` (${row.size})` : ""}${row.toppings.length
+      ? ` + ${row.toppings.join(", ")}`
+      : ""}`;
+  }
+
+  // The item summary as Markdown, to send to the shop or the group:
+  //   ### Atto: 11 item(s)
+  //   + **4** × Trà sữa (M)
+  //   + **2** × Trà đào (M) + Trân châu - _ít đá_ (Duan, Minh)
+  function buildDrinkOrderSummaryMarkdown(shopName, rows, { people = false } = {}) {
+    const items = rows.reduce((sum, row) => sum + row.quantity, 0);
+    return [
+      `### ${escapeDrinkBillMarkdown(shopName)}: ${items} item(s)`,
+      ...rows.map(row => {
+        const note = row.note ? ` - _${escapeDrinkBillInline(row.note)}_` : "";
+        const who = people
+          ? ` (${row.people.map(person => (
+            `${escapeDrinkBillInline(person.name)}${person.quantity > 1 ? ` ×${person.quantity}` : ""}`
+          )).join(", ")})`
+          : "";
+        return `+ **${row.quantity}** × ${escapeDrinkBillInline(drinkOrderSummaryItemLabel(row))}${note}${who}`;
+      })
+    ].join("\n");
+  }
+
+  // On screen: the same lines as the Markdown, drawn directly.
+  function drinkOrderSummaryPreviewHtml(shopName, rows, { people = false } = {}) {
+    const items = rows.reduce((sum, row) => sum + row.quantity, 0);
+    return `
+      <section class="drink-bill-group">
+        <h3><span>${escapeHtml(shopName)}</span><small>${rows.length} line(s) · <strong>${items} item(s)</strong></small></h3>
+        <ul>
+          ${rows.map(row => `
+            <li><strong>${row.quantity}</strong> × ${escapeHtml(drinkOrderSummaryItemLabel(row))}${row.note
+              ? ` - <em>${escapeHtml(row.note)}</em>`
+              : ""}${people
+              ? ` <span class="drink-bill-breakdown">(${row.people.map(person => (
+                `${escapeHtml(person.name)}${person.quantity > 1 ? ` ×${person.quantity}` : ""}`
+              )).join(", ")})</span>`
+              : ""}</li>
+          `).join("")}
+        </ul>
+      </section>
+    `;
+  }
+
+  function activeDrinkOrderSummary() {
+    const shop = state.drink_shop.shops.find(item => item.id === activeDrinkShopId);
+    if (!shop) throw new Error("Shop was not found.");
+    const orders = state.drink_shop.orders.filter(order => order.shop_id === shop.id);
+    return { shop, rows: summarizeDrinkOrderItems(orders, shop.menu) };
+  }
+
+  function openDrinkOrderSummaryPreview() {
+    const { shop, rows } = activeDrinkOrderSummary();
+    if (!rows.length) throw new Error("There are no orders to summarize.");
+    $("#drink-summary-preview-dialog")?.remove();
+    document.body.insertAdjacentHTML("beforeend", `
+      <dialog class="drink-bill-preview-dialog" id="drink-summary-preview-dialog"
+        aria-labelledby="drink-summary-preview-title">
+        <div class="drink-bill-preview-content">
+          <div class="drink-bill-preview-head">
+            <h2 id="drink-summary-preview-title">Item summary · ${escapeHtml(shop.name)}</h2>
+            <button type="button" class="drink-bill-preview-close"
+              data-action="close-drink-order-summary-preview" aria-label="Close item summary preview">✕</button>
+          </div>
+          <div class="drink-bill-preview-tools">
+            <label class="drink-filter-check">
+              <input type="checkbox" id="drink-summary-preview-people">
+              <span>Show who ordered</span>
+            </label>
+          </div>
+          <div class="export-preview drink-bill-preview-body" id="drink-summary-markdown-preview">
+            ${drinkOrderSummaryPreviewHtml(shop.name, rows)}
+          </div>
+          <div class="drink-bill-preview-foot">
+            <p class="drink-bill-preview-copy-status" id="drink-summary-preview-copy-status"
+              role="status" aria-live="polite"></p>
+            <button type="button" class="primary" data-action="copy-drink-order-summary">Copy Markdown</button>
+          </div>
+        </div>
+      </dialog>
+    `);
+    $("#drink-summary-preview-dialog").showModal();
+  }
+
+  function updateDrinkOrderSummaryPreview() {
+    const preview = $("#drink-summary-markdown-preview");
+    if (!preview) return;
+    const { shop, rows } = activeDrinkOrderSummary();
+    preview.innerHTML = drinkOrderSummaryPreviewHtml(shop.name, rows, {
+      people: !!$("#drink-summary-preview-people")?.checked
+    });
+  }
+
+  async function copyDrinkOrderSummary() {
+    const status = $("#drink-summary-preview-copy-status");
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("Clipboard access is unavailable in this browser.");
+      }
+      const { shop, rows } = activeDrinkOrderSummary();
+      await navigator.clipboard.writeText(buildDrinkOrderSummaryMarkdown(shop.name, rows, {
+        people: !!$("#drink-summary-preview-people")?.checked
+      }));
+      status.textContent = "Markdown copied.";
+    } catch (error) {
+      status.textContent = `Copy failed: ${error.message} Select the preview text and copy it manually.`;
+    }
+  }
+
+  function closeDrinkOrderSummaryPreview() {
+    $("#drink-summary-preview-dialog")?.close();
+    $("#drink-summary-preview-dialog")?.remove();
   }
 
   function normalizeDrinkSearch(value) {

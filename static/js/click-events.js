@@ -148,6 +148,15 @@
           button.disabled = false;
         }
 
+      } else if (action === "preview-drink-order-summary") {
+        openDrinkOrderSummaryPreview();
+
+      } else if (action === "copy-drink-order-summary") {
+        await copyDrinkOrderSummary();
+
+      } else if (action === "close-drink-order-summary-preview") {
+        closeDrinkOrderSummaryPreview();
+
       } else if (action === "preview-drink-bill") {
         openDrinkBillPreview(button.dataset.shopId);
 

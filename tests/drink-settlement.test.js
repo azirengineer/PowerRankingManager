@@ -1008,3 +1008,24 @@ test("bill preview lists the items of people with more than one order", () => {
   // Team 2 pays nothing, so Cu (two orders) is not on the bill at all.
   assert.ok(!markdown.includes("Cu"));
 });
+
+test("item summary Markdown lists quantity, item, note and optionally who ordered", () => {
+  const context = vm.createContext({ state: { drink_shop: { shops: [], orders: [] } } });
+  vm.runInContext(featureSource, context);
+  const rows = context.summarizeDrinkOrderItems([
+    order(1, "An", "milk"),
+    order(2, "Bo", "milk", { quantity: 2 }),
+    order(3, "Cu", "peach", { topping_ids: ["pearl"], note: "ít đá" }),
+    order(4, "Du", "cake", { size: "S", note: "*no* sugar" })
+  ], summaryMenu);
+  assert.equal(context.buildDrinkOrderSummaryMarkdown("Atto", rows), [
+    "### Atto: 5 item(s)",
+    "+ **1** × Trà đào (M) + Trân châu - _ít đá_",
+    "+ **3** × Trà sữa (M)",
+    "+ **1** × Bánh flan (S) - _\\*no\\* sugar_"
+  ].join("\n"));
+  assert.equal(
+    context.buildDrinkOrderSummaryMarkdown("Atto", rows, { people: true }).split("\n")[2],
+    "+ **3** × Trà sữa (M) (An, Bo ×2)"
+  );
+});

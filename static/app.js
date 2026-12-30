@@ -391,6 +391,8 @@
     .drink-order-summary-title { font-weight: 700; }
     .drink-order-summary-sub { color: var(--muted); font-size: 13px; }
     .drink-order-summary-table { margin-top: 6px; }
+    .drink-order-summary-tools { display: flex; justify-content: flex-end; margin: 2px 0 4px; }
+    .drink-order-summary-tools button { min-height: 32px; padding: 5px 12px; font-size: 13px; }
     .drink-order-summary-qty { font-weight: 700; font-variant-numeric: tabular-nums; }
     .drink-order-summary-people { color: var(--muted); font-size: 13px; }
     /* Group headings are renamed in place: click the title (✎ on hover). */

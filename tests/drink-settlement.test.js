@@ -1091,3 +1091,24 @@ test("a team below its order total: guests pay nothing, ordering members share t
   assert.deepEqual(totalsByName(result), { A: 30000, B: 0, G: 0, C: 70000 });
   assertSpecInvariants(result);
 });
+
+test("the order form suggests salted coffee in size L", () => {
+  const context = vm.createContext({
+    state: { drink_shop: { shops: [], orders: [] } },
+    escapeHtml: value => String(value),
+    formatDrinkMoney: value => String(value)
+  });
+  vm.runInContext(featureSource, context);
+  const menu = [
+    { id: "tea", name: "Trà sữa", category: "drink", prices: { S: 25, M: 30, L: 35 } },
+    { id: "salt", name: "Cà Phê  Muối", category: "drink", prices: { S: 20, M: 25, L: 30 } }
+  ];
+  assert.equal(context.defaultDrinkOrderItemId(menu), "salt");
+  assert.equal(context.defaultDrinkOrderItemId([{ ...menu[1], id: "c2", name: "Cafe muoi" }, menu[0]]), "c2");
+  assert.equal(context.defaultDrinkOrderItemId([menu[0]]), "tea", "no salted coffee: first item");
+  assert.match(context.drinkOrderItemOptions(menu), /value="salt"\s+selected/);
+  assert.match(context.drinkSizeChoices(menu[1]), /value="L" required\s+checked/);
+  // An item without L suggests its largest size; a chosen size is kept.
+  assert.match(context.drinkSizeChoices({ prices: { S: 20, M: 25, L: null } }), /value="M" required\s+checked/);
+  assert.match(context.drinkSizeChoices(menu[0], "S"), /value="S" required\s+checked/);
+});

@@ -1954,7 +1954,7 @@
         <div class="settle-line-calc">
           <span><i>Original</i>${formatVnd(person.originalTotal)}</span>
           <span><i>Allocated</i>${formatVnd(person.productCost)}</span>
-          <span><i>Equal share</i>${formatVnd(person.sharedCost || 0)}</span>
+          <span><i>Team difference</i>${signedVnd(person.sharedCost || 0)}</span>
           <span><i>Calculated</i>${formatVnd(person.total)}</span>
         </div>
       </details>
@@ -2006,9 +2006,10 @@
         <div class="settle-explain-body">
           <p>The final bill (original + fee − discount) is allocated to each order in proportion to its
             original price. People paying separately pay their allocated orders. Each team gets its
-            percentage of the remaining pool as its budget. Each of the team's orders costs its allocated
-            price × the team's percentage; what is left of the budget is shared equally by all members,
-            including guests without orders. A 0% team pays nothing. Each payable amount is rounded to the
+            percentage of the remaining pool as its budget. The team's orders keep their allocated price;
+            the difference between the budget and those prices is shared equally by all members, including
+            guests without orders: added when the budget is higher, taken off when it is lower, but nobody
+            goes below zero. A 0% team pays nothing. Each payable amount is rounded to the
             nearest 1.000 ₫ (half up), so the sum may differ slightly from the final bill.</p>
           <dl class="settle-explain-stats">
             <div><dt>Allocation ratio</dt><dd>${result.finalBill} / ${result.productTotal}
@@ -2026,7 +2027,8 @@
             <div class="settle-explain-table-wrap">
               <table class="settle-explain-table">
                 <thead><tr>
-                  <th></th><th>Budget</th><th>Products</th><th>Shared</th>
+                  <th></th><th>Budget</th><th>Products</th>
+                  <th title="Budget minus products, shared equally by the team's members">Difference</th>
                   <th>Payable</th>
                   <th title="Payable minus budget: each person's amount is rounded to 1.000 ₫">Rounding (1.000 ₫)</th>
                 </tr></thead>
@@ -2036,7 +2038,7 @@
                       <th>Team ${team.index + 1}</th>
                       <td>${formatVnd(team.budget)}</td>
                       <td>${formatVnd(team.productTotal)}</td>
-                      <td>${formatVnd(team.sharedCost)}</td>
+                      <td>${signedVnd(team.sharedCost)}</td>
                       <td>${formatVnd(teamPayable(team))}</td>
                       <td>${signedVnd(teamPayable(team) - team.budget)}</td>
                     </tr>
@@ -2281,6 +2283,37 @@
       .join("\n");
   }
 
+  // Takes "reduction" off a list of amounts in equal parts without taking
+  // any amount below zero. Amounts too small for an equal part go to zero,
+  // and what they could not absorb is shared by the others, again equally;
+  // leftover đồng go one each to the first amounts listed that can take
+  // them. Returns how much is taken from each amount.
+  function spreadDrinkReduction(amounts, reduction) {
+    const total = amounts.reduce((sum, amount) => sum + amount, 0);
+    if (!Number.isSafeInteger(reduction) || reduction < 0 || reduction > total) {
+      throw new Error("A team's discount cannot be larger than what its members ordered.");
+    }
+    const cuts = amounts.map(() => 0);
+    let left = reduction;
+    let open = amounts.map((_, index) => index);
+    for (;;) {
+      // An amount at or below an equal part of what is left is taken whole.
+      const used = open.filter(index => amounts[index] * open.length <= left);
+      if (!used.length || !left) break;
+      used.forEach(index => {
+        cuts[index] = amounts[index];
+        left -= amounts[index];
+      });
+      open = open.filter(index => !used.includes(index));
+    }
+    if (left) {
+      // Every open amount is above an equal part, so it can take one more đồng.
+      const parts = allocateDrinkAmount(left, open.map(() => 1));
+      open.forEach((index, position) => { cuts[index] = parts[position]; });
+    }
+    return cuts;
+  }
+
   // Splits one shop's bill. Money is in whole đồng (menu prices are thousands).
   //
   //   A  original total: sum of quantity × unit price of every order
@@ -2289,10 +2322,13 @@
   //   separate   people paying their own orders pay exactly their newprice
   //   C  shared fund: B − everything paid separately
   //   team j     budget = C × percent_j
-  //              lastprice of each of its orders = newprice × percent_j
-  //              remaining = budget − sum of its lastprices, split equally
-  //              among all its members (members without orders included)
-  //   person     pays the lastprices of their orders + their equal share
+  //              its orders keep their newprice
+  //              difference = budget − sum of its orders' newprices, split
+  //              equally among all its members (members without orders
+  //              included): added if positive, taken off if negative, but
+  //              nobody goes below zero
+  //   person     pays the newprices of their orders + their part of the
+  //              difference
   //
   // Every step is rounded to whole đồng with deterministic largest-remainder
   // allocation, so the people's totals add up to B exactly. Each person's
@@ -2523,10 +2559,11 @@
     }
 
     // Steps 5–8, for every team. Budgets split C by percentage (they add up
-    // to C). An order's lastprice is its newprice × the team's percentage,
-    // which equals C × percent × (newprice / C): every shared order, those of
-    // 0% teams included, counts in that C. What the team's budget does not
-    // spend on its own orders is shared equally by all its members.
+    // to C). The team's orders keep their newprice. The difference between
+    // the budget and what its orders cost is shared equally by all its
+    // members, those without orders included: added when the budget is
+    // larger, taken off when it is smaller, but never below zero (see
+    // spreadDrinkReduction).
     const teamBudgets = allocateDrinkAmount(
       teamPool,
       teams.map(team => team.percentagePoints)
@@ -2540,29 +2577,20 @@
         .map((_, lineIndex) => lineIndex)
         .filter(lineIndex => lineAssignments[lineIndex] === team.index);
       const teamLines = lineIndexes.map(lineIndex => orderLines[lineIndex]);
-      const teamNewPrices = lineIndexes.map(lineIndex => newPrices[lineIndex]);
-      const adjustedOrderTotal = teamNewPrices.reduce((sum, amount) => sum + amount, 0);
-      // Rounded once for the team, then spread over its orders. Never more
-      // than the budget: the exact value is at most the exact budget, and
-      // the two are rounded separately.
-      const orderTotal = Math.min(
-        roundDrinkRatio(adjustedOrderTotal, team.percentagePoints, 10000),
-        budget
-      );
-      const lastPrices = allocateDrinkRatioAmounts(
-        teamNewPrices,
-        team.percentagePoints,
-        10000,
-        orderTotal
-      );
       const memberProductTotals = new Map();
-      teamLines.forEach((line, lineIndex) => {
-        const key = line.person.toLocaleLowerCase("vi");
-        memberProductTotals.set(key, (memberProductTotals.get(key) || 0) + lastPrices[lineIndex]);
+      lineIndexes.forEach(lineIndex => {
+        const key = orderLines[lineIndex].person.toLocaleLowerCase("vi");
+        memberProductTotals.set(key, (memberProductTotals.get(key) || 0) + newPrices[lineIndex]);
       });
-      const remaining = budget - orderTotal;
-      // Equal shares; leftover đồng go one each to the first members listed.
-      const memberShares = allocateDrinkAmount(remaining, team.members.map(() => 1));
+      const orderTotal = lineIndexes.reduce((sum, lineIndex) => sum + newPrices[lineIndex], 0);
+      const memberOrderTotals = team.members.map(name => (
+        memberProductTotals.get(name.toLocaleLowerCase("vi")) || 0
+      ));
+      const difference = budget - orderTotal;
+      // Leftover đồng go one each to the first members listed.
+      const memberShares = difference >= 0
+        ? allocateDrinkAmount(difference, team.members.map(() => 1))
+        : spreadDrinkReduction(memberOrderTotals, -difference).map(cut => (cut ? -cut : 0));
       const orderPeople = new Map(teamLines.reduce((entries, line) => {
         const key = line.person.toLocaleLowerCase("vi");
         const person = entries.get(key) || {
@@ -2578,9 +2606,8 @@
         return entries;
       }, new Map()));
       const people = team.members.map((name, memberIndex) => {
-        const key = name.toLocaleLowerCase("vi");
-        const orderedPerson = orderPeople.get(key);
-        const productCost = memberProductTotals.get(key) || 0;
+        const orderedPerson = orderPeople.get(name.toLocaleLowerCase("vi"));
+        const productCost = memberOrderTotals[memberIndex];
         const memberShare = memberShares[memberIndex];
         return {
           name,
@@ -2593,20 +2620,20 @@
           roundedTotal: roundDrinkBillToThousands(productCost + memberShare)
         };
       });
-      if (people.reduce((sum, person) => sum + person.total, 0) !== budget) {
+      if (people.reduce((sum, person) => sum + person.total, 0) !== budget
+        || people.some(person => person.total < 0)) {
         throw new Error(`Team ${index + 1} allocations do not reconcile to its budget.`);
       }
       return {
         index,
         percentage: team.percentage,
         budget,
-        adjustedOrderTotal,
+        adjustedOrderTotal: orderTotal,
         productTotal: orderTotal,
-        sharedCost: remaining,
+        sharedCost: difference,
         budgetRoundingAdjustment: teamBudgetAdjustments[index],
-        productRoundingAdjustment: orderTotal
-          - floorDrinkRatio(adjustedOrderTotal, team.percentagePoints, 10000),
-        memberShareRemainder: remaining % (team.members.length || 1),
+        productRoundingAdjustment: 0,
+        memberShareRemainder: difference > 0 ? difference % (team.members.length || 1) : 0,
         people
       };
     });

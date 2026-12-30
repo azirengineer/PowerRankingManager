@@ -632,7 +632,20 @@
     return Number(item?.prices.S ?? item?.prices.M ?? item?.prices.L) || 0;
   }
 
-  function drinkOrderItemOptions(items, selectedId = "") {
+  // The item the order form suggests first: salted coffee when the shop's
+  // menu has it (any spelling: "Cà phê muối", "Cafe muối", "cafe muoi"...),
+  // otherwise the first item.
+  const DRINK_ORDER_DEFAULT_ITEM_NAMES = ["caphemuoi", "cafemuoi"];
+
+  function defaultDrinkOrderItemId(items) {
+    const preferred = items.find(item => {
+      const name = normalizeDrinkSearch(item.name).replace(/\s+/g, "");
+      return DRINK_ORDER_DEFAULT_ITEM_NAMES.some(wanted => name.includes(wanted));
+    });
+    return (preferred || items[0])?.id || "";
+  }
+
+  function drinkOrderItemOptions(items, selectedId = defaultDrinkOrderItemId(items)) {
     return items.map((item, index) => `
       <option value="${escapeHtml(item.id)}"
         ${item.id === selectedId || (!selectedId && index === 0) ? "selected" : ""}>
@@ -645,7 +658,8 @@
     const sizes = ["S", "M", "L"].filter(
       size => item?.prices[size] !== null && item?.prices[size] !== undefined
     );
-    const selected = sizes.includes(selectedSize) ? selectedSize : sizes[0];
+    // Suggest L, or the largest size the item has.
+    const selected = sizes.includes(selectedSize) ? selectedSize : sizes[sizes.length - 1];
     return sizes.map(size => `
       <label class="pos-segment pos-size">
         <input type="radio" name="size" value="${size}" required
@@ -663,7 +677,9 @@
     };
     const categories = DRINK_ORDER_CATEGORIES.filter(([id]) => itemsByCategory[id].length);
     const [firstCategory] = categories[0];
-    const firstItem = itemsByCategory[firstCategory][0];
+    const firstItem = itemsByCategory[firstCategory].find(item => (
+      item.id === defaultDrinkOrderItemId(itemsByCategory[firstCategory])
+    ));
     const usesSize = firstCategory !== "topping";
     const usesToppings = firstCategory === "drink" && savedToppings.length > 0;
     return `
@@ -773,7 +789,8 @@
       || $("[name='order_category']:checked", form)?.value
       || "drink";
     const itemSelect = form.elements.item_id;
-    if (itemSelect.dataset.category !== category) {
+    const categoryChanged = itemSelect.dataset.category !== category;
+    if (categoryChanged) {
       itemSelect.innerHTML = drinkOrderItemOptions(
         shop.menu.filter(item => item.category === category)
       );
@@ -788,7 +805,9 @@
     if (sizeOptions) {
       const wantedId = usesSize ? item?.id || "" : "";
       if (sizeOptions.dataset.itemId !== wantedId) {
-        const currentSize = $("[name='size']:checked", form)?.value || "";
+        // A new type starts again from the suggested size (L); another item
+        // of the same type keeps the size already chosen.
+        const currentSize = categoryChanged ? "" : $("[name='size']:checked", form)?.value || "";
         sizeOptions.innerHTML = usesSize && item ? drinkSizeChoices(item, currentSize) : "";
         sizeOptions.dataset.itemId = wantedId;
       }

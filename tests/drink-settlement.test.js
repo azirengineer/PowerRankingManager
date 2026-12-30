@@ -1154,3 +1154,15 @@ test("bill preview shows separate orders at the price paid, after fee and discou
     "_Separate order prices include fee and discount. Team order prices are menu prices, before fee, discount and team split._"
   );
 });
+
+test("separate detail lines are whole thousands that add up to the rounded total", () => {
+  const context = vm.createContext({ formatVnd: amount => `${amount.toLocaleString("vi-VN")} ₫` });
+  vm.runInContext(featureSource, context);
+  const details = JSON.parse(JSON.stringify(context.drinkBillOrderDetails([
+    { person: "Duan", product: "Trà sữa (M)", quantity: 1, note: "", assignment: "standalone", originalTotal: 30000, newPrice: 30469 },
+    { person: "Duan", product: "Bánh flan (S)", quantity: 2, note: "", assignment: "standalone", originalTotal: 30000, newPrice: 30469 },
+    { person: "Duan", product: "Trà đào (M)", quantity: 1, note: "", assignment: 0, originalTotal: 35000, newPrice: 38281 }
+  ], "Duan")));
+  // 30.469 + 30.469 = 60.938 → 61.000: the extra thousand goes to the first line.
+  assert.deepEqual(details.lines.map(line => line.amount), [31000, 30000, 35000]);
+});

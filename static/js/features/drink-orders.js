@@ -2768,7 +2768,7 @@
   // individual orders only when they are in no team.
   // What a person ordered, for the bill's detail lines. Orders paid
   // separately show what is paid for them (their price after fee and
-  // discount); team orders show the menu price, since the team split
+  // discount, in whole thousands); team orders show the menu price, since the team split
   // changes what they cost. Identical orders (same item, size, toppings,
   // note, and paid the same way) are merged into one line with their
   // quantity.
@@ -2789,6 +2789,16 @@
       lines.set(lineKey, line);
     });
     const list = [...lines.values()];
+    // Separate lines are shown in whole thousands, like the amounts people
+    // pay. They are rounded together (largest remainder) so they still add
+    // up to the person's rounded separate total.
+    const separateLines = list.filter(line => line.separate);
+    const separateTotal = separateLines.reduce((sum, line) => sum + line.amount, 0);
+    const thousands = allocateDrinkAmount(
+      roundDrinkBillToThousands(separateTotal) / 1000,
+      separateLines.map(line => line.amount)
+    );
+    separateLines.forEach((line, index) => { line.amount = thousands[index] * 1000; });
     // Someone with both kinds sees which lines they pay separately.
     const mixed = list.some(line => line.separate) && list.some(line => !line.separate);
     list.forEach(line => { line.marked = mixed && line.separate; });

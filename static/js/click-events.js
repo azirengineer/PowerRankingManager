@@ -380,6 +380,31 @@
         showNotice("Drink order removed.");
         renderApp();
 
+      } else if (action === "clear-drink-shop-orders") {
+        if (!roleIs("Admin", "Operator")) {
+          throw new Error("Only Admin or Operator can remove drink orders.");
+        }
+        const shopId = activeDrinkShopId;
+        const shop = state.drink_shop.shops.find(item => item.id === shopId);
+        if (!shop) throw new Error("Shop was not found.");
+        const orders = drinkOrdersWithoutShop(state.drink_shop.orders, shopId);
+        const count = state.drink_shop.orders.length - orders.length;
+        if (!count) return;
+        if (!await appConfirm(
+          `Remove all ${count} order(s) of ${shop.name}? Other shops are not affected. This cannot be undone.`,
+          { confirmText: "Clear orders", danger: true }
+        )) return;
+        await animateRemovalAll(".drink-order-table tbody tr:not(.drink-order-empty)");
+        await saveDrinkShop(drinkShopsForSave(), orders);
+        // The settlement setup (teams, %, fee, discount) stays; only its
+        // assignments of the removed orders go.
+        cleanDrinkSettlementDraft(drinkSettlementDraft(shopId), orders);
+        saveDrinkSettlementDrafts();
+        drinkSettlementResults.delete(shopId);
+        clearDrinkOrderFilter();
+        showNotice(`Removed ${count} order(s) of ${shop.name}.`);
+        renderApp();
+
       } else if (action === "view-saved-match") {
         openSavedMatch(button.dataset.matchId);
 

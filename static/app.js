@@ -4775,6 +4775,19 @@
         inset -2px -2px 4px var(--inset-shadow-light);
     }
 
+    .drink-order-list-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .drink-order-list-actions .drink-order-clear {
+      min-height: 32px;
+      padding: 5px 12px;
+      font-size: 13px;
+    }
+
     /* ========================================================
        Liquid Glass
        Translucent, blurred surfaces over a soft colour field,

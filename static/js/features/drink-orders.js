@@ -214,7 +214,14 @@
       <section class="panel drink-order-list">
         <div class="toolbar">
           <h2>Orders and totals${shop ? ` · ${escapeHtml(shop.name)}` : ""}</h2>
-          <strong id="drink-order-grand-total">${formatDrinkMoney([...totalsByPerson.values()].reduce((sum, total) => sum + total, 0))}</strong>
+          <div class="drink-order-list-actions">
+            ${canManage && shop ? `
+              <button type="button" class="danger drink-order-clear" data-action="clear-drink-shop-orders"
+                ${activeShopOrders.length ? "" : "disabled"}
+                title="Remove every order of ${escapeHtml(shop.name)}">Clear orders</button>
+            ` : ""}
+            <strong id="drink-order-grand-total">${formatDrinkMoney([...totalsByPerson.values()].reduce((sum, total) => sum + total, 0))}</strong>
+          </div>
         </div>
         ${totalsByPerson.size ? `
           <div class="drink-order-counts" aria-label="Item totals">
@@ -1463,6 +1470,12 @@
         people.set(key, entry);
       });
     return people;
+  }
+
+  // Orders left once every order of one shop is removed. Orders of other
+  // shops, menus and settlement setups are kept.
+  function drinkOrdersWithoutShop(orders, shopId) {
+    return orders.filter(order => order.shop_id !== shopId);
   }
 
   // Drops orders that were removed since they were assigned.

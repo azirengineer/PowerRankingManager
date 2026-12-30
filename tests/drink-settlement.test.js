@@ -901,3 +901,16 @@ test("by order: more than four teams are calculated", () => {
   assert.equal(result.teams.length, 6);
   assertSpecInvariants(result);
 });
+
+test("clearing a shop's orders keeps other shops' orders", () => {
+  const context = vm.createContext({ state: { drink_shop: { shops: [], orders: [] } } });
+  vm.runInContext(featureSource, context);
+  const orders = [
+    { id: 1, shop_id: "a", person: "An" },
+    { id: 2, shop_id: "b", person: "Bo" },
+    { id: 3, shop_id: "a", person: "Cu" }
+  ];
+  const left = context.drinkOrdersWithoutShop(orders, "a");
+  assert.deepEqual(Array.from(left, order => order.id), [2]);
+  assert.equal(orders.length, 3, "the input list is not changed");
+});

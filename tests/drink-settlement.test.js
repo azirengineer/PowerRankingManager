@@ -50,7 +50,8 @@ function calculate({
       item_id: itemId,
       size: "S",
       quantity: row.quantity === undefined ? 1 : row.quantity,
-      topping_ids: []
+      topping_ids: [],
+      note: row.note || ""
     };
   });
   const orderedPeople = new Set(
@@ -913,4 +914,118 @@ test("clearing a shop's orders keeps other shops' orders", () => {
   const left = context.drinkOrdersWithoutShop(orders, "a");
   assert.deepEqual(Array.from(left, order => order.id), [2]);
   assert.equal(orders.length, 3, "the input list is not changed");
+});
+
+// ---- Item summary (Orders tab) ----
+
+function summarize(orders, menu) {
+  const context = vm.createContext({ state: { drink_shop: { shops: [], orders: [] } } });
+  vm.runInContext(featureSource, context);
+  return JSON.parse(JSON.stringify(context.summarizeDrinkOrderItems(orders, menu)));
+}
+
+const summaryMenu = [
+  { id: "milk", name: "Trà sữa", category: "drink", prices: { S: 25, M: 30, L: 35 } },
+  { id: "peach", name: "Trà đào", category: "drink", prices: { S: 25, M: 30, L: null } },
+  { id: "cake", name: "Bánh flan", category: "food", prices: { S: 15, M: null, L: null } },
+  { id: "pearl", name: "Trân châu", category: "topping", prices: { S: 5, M: null, L: null } },
+  { id: "jelly", name: "Thạch", category: "topping", prices: { S: 5, M: null, L: null } }
+];
+const order = (id, person, item_id, extra = {}) => ({
+  id, person, shop_id: "s", item_id, size: "M", quantity: 1, topping_ids: [], note: "", ...extra
+});
+
+test("item summary merges orders without a note and keeps noted ones apart", () => {
+  const rows = summarize([
+    order(1, "An", "milk"),
+    order(2, "Bo", "milk", { quantity: 2 }),
+    order(3, "Cu", "milk", { note: "Ít đá" }),
+    order(4, "Du", "milk", { note: "  ít   đá " }),
+    order(5, "Em", "milk", { note: "Không đường" }),
+    order(6, "An", "milk")
+  ], summaryMenu);
+  assert.deepEqual(rows.map(row => [row.name, row.size, row.note, row.quantity]), [
+    ["Trà sữa", "M", "", 4],
+    ["Trà sữa", "M", "Ít đá", 2],
+    ["Trà sữa", "M", "Không đường", 1]
+  ]);
+  assert.deepEqual(rows[0].people, [{ name: "An", quantity: 2 }, { name: "Bo", quantity: 2 }]);
+  // The first spelling of a merged note is the one shown.
+  assert.deepEqual(rows[1].people.map(person => person.name), ["Cu", "Du"]);
+});
+
+test("item summary separates sizes and toppings, in menu-category order", () => {
+  const rows = summarize([
+    order(1, "An", "cake", { size: "S" }),
+    order(2, "Bo", "milk", { size: "L" }),
+    order(3, "Cu", "milk", { size: "S" }),
+    order(4, "Du", "milk", { size: "S", topping_ids: ["pearl", "jelly"] }),
+    order(5, "Em", "milk", { size: "S", topping_ids: ["jelly", "pearl"] }),
+    order(6, "Gi", "pearl", { size: "S" }),
+    order(7, "Ha", "gone")
+  ], summaryMenu);
+  assert.deepEqual(rows.map(row => [row.name, row.size, row.toppings.join("+"), row.quantity]), [
+    ["Trà sữa", "S", "", 1],
+    ["Trà sữa", "S", "Thạch+Trân châu", 2],
+    ["Trà sữa", "L", "", 1],
+    ["Bánh flan", "S", "", 1],
+    ["Trân châu", "", "", 1]
+  ]);
+});
+
+// ---- Bill preview: item details for people with several orders ----
+
+test("bill preview lists the items of people with more than one order", () => {
+  const result = calculate({
+    rows: [
+      { person: "An", product: "Tea", price: 30 },
+      { person: "An", product: "Tea", price: 30 },
+      { person: "An", product: "Cake", price: 20, note: "no sugar" },
+      { person: "Bo", product: "Coffee", price: 25 },
+      { person: "Cu", product: "Juice", price: 40 },
+      { person: "Cu", product: "Juice", price: 40, quantity: 2 }
+    ],
+    teams: [
+      { percentage: 100, members: ["An", "Bo"] },
+      { percentage: 0, members: ["Cu"] }
+    ]
+  });
+  // The harness gives each row its own menu item, so equal products from
+  // different rows still merge by label: An's two teas become one line.
+  const context = vm.createContext({ formatVnd: amount => `${amount.toLocaleString("vi-VN")} ₫` });
+  vm.runInContext(featureSource, context);
+  context.previewResult = JSON.parse(JSON.stringify(result));
+  const markdown = vm.runInContext("buildDrinkBillPreviewMarkdown(previewResult)", context);
+  const lines = markdown.split("\n");
+  const an = lines.findIndex(line => line.startsWith("+ An - "));
+  assert.deepEqual(lines.slice(an + 1, an + 3), [
+    "    - Tea (S) ×2: 60.000",
+    "    - Cake (S) (no sugar): 20.000"
+  ]);
+  const bo = lines.findIndex(line => line.startsWith("+ Bo - "));
+  assert.ok(!lines[bo + 1]?.startsWith("    - "), "one order: no item lines");
+  assert.equal(lines.at(-1), "_Item prices are menu prices, before fee, discount and team split._");
+  // Team 2 pays nothing, so Cu (two orders) is not on the bill at all.
+  assert.ok(!markdown.includes("Cu"));
+});
+
+test("item summary Markdown lists quantity, item, note and optionally who ordered", () => {
+  const context = vm.createContext({ state: { drink_shop: { shops: [], orders: [] } } });
+  vm.runInContext(featureSource, context);
+  const rows = context.summarizeDrinkOrderItems([
+    order(1, "An", "milk"),
+    order(2, "Bo", "milk", { quantity: 2 }),
+    order(3, "Cu", "peach", { topping_ids: ["pearl"], note: "ít đá" }),
+    order(4, "Du", "cake", { size: "S", note: "*no* sugar" })
+  ], summaryMenu);
+  assert.equal(context.buildDrinkOrderSummaryMarkdown("Atto", rows), [
+    "### Atto: 5 item(s)",
+    "+ **1** × Trà đào (M) + Trân châu - _ít đá_",
+    "+ **3** × Trà sữa (M)",
+    "+ **1** × Bánh flan (S) - _\\*no\\* sugar_"
+  ].join("\n"));
+  assert.equal(
+    context.buildDrinkOrderSummaryMarkdown("Atto", rows, { people: true }).split("\n")[2],
+    "+ **3** × Trà sữa (M) (An, Bo ×2)"
+  );
 });

@@ -223,6 +223,9 @@
     } else if (event.target.id === "drink-bill-preview-prefix") {
       updateDrinkBillPreview();
 
+    } else if (event.target.id === "drink-summary-preview-people") {
+      updateDrinkOrderSummaryPreview();
+
     } else if (/^settle-(fee|discount|pct-\d)$/.test(event.target.id || "")) {
       updateDrinkSettlementField(event.target);
 

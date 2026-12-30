@@ -363,6 +363,38 @@
     }
     .drink-bill-group + .drink-bill-group { margin-top: 14px; }
     .drink-bill-breakdown { color: var(--muted); font-size: 12.5px; }
+    .drink-bill-items {
+      margin: 2px 0 4px;
+      padding-left: 18px;
+      list-style: circle;
+      color: var(--muted);
+      font-size: 12.5px;
+    }
+    .drink-bill-items li { margin: 0; }
+    .drink-bill-items-note { margin: 10px 0 0; color: var(--muted); font-size: 12px; font-style: italic; }
+    .drink-order-summary { margin-top: 16px; }
+    .drink-order-summary > summary {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      cursor: pointer;
+      padding: 6px 2px;
+      list-style: none;
+    }
+    .drink-order-summary > summary::-webkit-details-marker { display: none; }
+    .drink-order-summary > summary::before {
+      content: "▸";
+      color: var(--muted);
+      transition: transform .15s ease;
+    }
+    .drink-order-summary[open] > summary::before { transform: rotate(90deg); }
+    .drink-order-summary-title { font-weight: 700; }
+    .drink-order-summary-sub { color: var(--muted); font-size: 13px; }
+    .drink-order-summary-table { margin-top: 6px; }
+    .drink-order-summary-tools { display: flex; justify-content: flex-end; margin: 2px 0 4px; }
+    .drink-order-summary-tools button { min-height: 32px; padding: 5px 12px; font-size: 13px; }
+    .drink-order-summary-qty { font-weight: 700; font-variant-numeric: tabular-nums; }
+    .drink-order-summary-people { color: var(--muted); font-size: 13px; }
     /* Group headings are renamed in place: click the title (✎ on hover). */
     :root .drink-bill-preview-dialog .drink-bill-group button.drink-bill-heading-btn {
       display: inline-flex;

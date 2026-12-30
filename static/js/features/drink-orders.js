@@ -2845,15 +2845,20 @@
     };
     teams.forEach(team => team.people.forEach(person => add(person, teamLabel(team.index))));
     result.privatePeople.forEach(person => add(person, labels.individual));
-    const individual = [...groups.get("individual").values()];
+    // People who pay nothing are left off the bill, and so are 0 parts of
+    // someone's breakdown.
+    const paying = group => [...group.values()]
+      .filter(person => person.roundedTotal > 0)
+      .map(person => ({ ...person, parts: person.parts.filter(part => part.amount > 0) }));
+    const individual = paying(groups.get("individual"));
     if (individual.length) {
       sections.push({
         key: "individual", title: labels.individual, people: individual, total: payable(individual)
       });
     }
     teams.forEach(team => {
-      const people = [...groups.get(team.index).values()];
-      if (!people.some(person => person.roundedTotal > 0)) return;
+      const people = paying(groups.get(team.index));
+      if (!people.length) return;
       sections.push({
         key: `team-${team.index}`,
         title: teamLabel(team.index),

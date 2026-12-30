@@ -456,14 +456,36 @@ test("bill preview markdown lists rounded payable amounts by individual and team
     "buildDrinkBillPreviewMarkdown(previewResult)",
     context
   );
-  // Team 2 pays nothing, so it is left out of the bill.
+  // People paying 0 are left off, and Team 2 pays nothing, so it is too.
   assert.equal(markdown, [
     "### Individual orders",
     "+ bu - **49.000 ₫**",
-    "+ private-name - **0 ₫**",
     "",
     "### Team 1",
     "+ su1 - **42.000 ₫**"
+  ].join("\n"));
+});
+
+test("bill preview leaves out 0 ₫ people and 0 ₫ parts of a breakdown", () => {
+  const context = vm.createContext({ formatVnd: amount => `${amount.toLocaleString("vi-VN")} ₫` });
+  vm.runInContext(featureSource, context);
+  context.previewResult = {
+    privatePeople: [{ name: "An", roundedTotal: 12000 }, { name: "Zero", roundedTotal: 0 }],
+    teams: [
+      { index: 0, percentage: 70, people: [{ name: "Bo", roundedTotal: 30000 }, { name: "guest", roundedTotal: 0 }] },
+      { index: 1, percentage: 30, people: [{ name: "An", roundedTotal: 0 }, { name: "Cu", roundedTotal: 8000 }] }
+    ]
+  };
+  const markdown = vm.runInContext("buildDrinkBillPreviewMarkdown(previewResult)", context);
+  // An is listed in Team 2 (their lowest team) but their Team 2 part is 0,
+  // so no breakdown is shown.
+  assert.equal(markdown, [
+    "### Team 1: 70%",
+    "+ Bo - **30.000 ₫**",
+    "",
+    "### Team 2: 30%",
+    "+ An - **12.000 ₫**",
+    "+ Cu - **8.000 ₫**"
   ].join("\n"));
 });
 

@@ -179,23 +179,42 @@ function assertSpecInvariants(result) {
     const points = BigInt(Math.round(team.percentage * 100));
     const budgetDiff = BigInt(team.budget) * 10000n - C * points;
     assert.ok(budgetDiff < 10000n && -budgetDiff < 10000n, `Team ${team.index + 1} budget`);
-    // TeamOrderTotal = Σ newprice × percent over the team's orders.
-    const own = result.orders
-      .filter(order => order.assignment === team.index)
-      .reduce((sum, order) => sum + order.newPrice, 0);
+    // The team's orders keep their newprice.
+    const ownOrders = result.orders.filter(order => order.assignment === team.index);
+    const own = ownOrders.reduce((sum, order) => sum + order.newPrice, 0);
     assert.equal(team.adjustedOrderTotal, own);
-    const orderDiff = BigInt(team.productTotal) * 10000n - BigInt(own) * points;
-    assert.ok(orderDiff <= 10000n && -orderDiff <= 10000n, `Team ${team.index + 1} order total`);
-    // Remaining = budget − order total, never negative, split equally.
-    assert.equal(team.productTotal + team.sharedCost, team.budget);
-    assert.ok(team.sharedCost >= 0);
-    assert.equal(team.people.reduce((sum, person) => sum + person.sharedCost, 0), team.sharedCost);
-    const shares = team.people.map(person => person.sharedCost);
-    assert.ok(Math.max(...shares) - Math.min(...shares) <= 1, `Team ${team.index + 1} shares are not equal`);
-    for (let index = 1; index < shares.length; index += 1) {
-      assert.ok(shares[index] <= shares[index - 1], "leftover đồng go to the first members listed");
+    assert.equal(team.productTotal, own);
+    for (const person of team.people) {
+      const key = person.name.toLocaleLowerCase("vi");
+      assert.equal(
+        person.productCost,
+        ownOrders
+          .filter(order => order.person.toLocaleLowerCase("vi") === key)
+          .reduce((sum, order) => sum + order.newPrice, 0),
+        `${person.name} in Team ${team.index + 1} pays the newprice of their orders`
+      );
+      assert.ok(person.total >= 0, `${person.name} pays a negative amount`);
     }
-    assert.equal(team.people.reduce((sum, person) => sum + person.productCost, 0), team.productTotal);
+    // Difference = budget − orders, shared by every member.
+    assert.equal(team.productTotal + team.sharedCost, team.budget);
+    assert.equal(team.people.reduce((sum, person) => sum + person.sharedCost, 0), team.sharedCost);
+    if (team.sharedCost >= 0) {
+      const shares = team.people.map(person => person.sharedCost);
+      assert.ok(Math.max(...shares) - Math.min(...shares) <= 1, `Team ${team.index + 1} shares are not equal`);
+      for (let index = 1; index < shares.length; index += 1) {
+        assert.ok(shares[index] <= shares[index - 1], "leftover đồng go to the first members listed");
+      }
+    } else {
+      // Equal cuts for everyone who still pays something; those taken to
+      // zero had less than an equal cut.
+      const open = team.people.filter(person => person.total > 0).map(person => -person.sharedCost);
+      if (open.length) {
+        assert.ok(Math.max(...open) - Math.min(...open) <= 1, `Team ${team.index + 1} cuts are not equal`);
+        for (const person of team.people.filter(member => member.total === 0)) {
+          assert.ok(person.productCost <= Math.max(...open), `${person.name} was cut more than an equal part`);
+        }
+      }
+    }
     if (team.percentage === 0) {
       assert.ok(team.people.every(person => person.total === 0), "a 0% team pays nothing");
     }
@@ -599,7 +618,7 @@ test("final totals and each team budget reconcile exactly", () => {
 
 test("spec 1: multiple teams with different penalty percentages", () => {
   const result = calculate({
-    rows: [{ person: "A", price: 100 }, { person: "B", price: 60 }, { person: "C", price: 40 }],
+    rows: [{ person: "A", price: 60 }, { person: "B", price: 100 }, { person: "C", price: 40 }],
     teams: [
       { percentage: 50, members: ["A", "X"] },
       { percentage: 30, members: ["B"] },
@@ -607,8 +626,10 @@ test("spec 1: multiple teams with different penalty percentages", () => {
     ]
   });
   assert.deepEqual(Array.from(result.teams, team => team.budget), [100000, 60000, 40000]);
-  assert.deepEqual(Array.from(result.teams, team => team.productTotal), [50000, 18000, 8000]);
-  assert.deepEqual(totalsByName(result), { A: 75000, X: 25000, B: 60000, C: 40000 });
+  // Orders keep their price; the difference to the budget is shared.
+  assert.deepEqual(Array.from(result.teams, team => team.productTotal), [60000, 100000, 40000]);
+  assert.deepEqual(Array.from(result.teams, team => team.sharedCost), [40000, -40000, 0]);
+  assert.deepEqual(totalsByName(result), { A: 80000, X: 20000, B: 60000, C: 40000 });
   assertSpecInvariants(result);
 });
 
@@ -639,7 +660,7 @@ test("spec 3: a member without orders pays only the equal share", () => {
   const c = result.teams[0].people.find(person => person.name === "C");
   assert.equal(c.productCost, 0);
   assert.equal(c.total, c.sharedCost);
-  assert.deepEqual(totalsByName(result), { A: 49000, C: 21000, B: 30000 });
+  assert.deepEqual(totalsByName(result), { A: 55000, C: 15000, B: 30000 });
   assertSpecInvariants(result);
 });
 
@@ -653,9 +674,9 @@ test("spec 4: a team where every member has orders", () => {
   });
   assert.deepEqual(
     Array.from(result.teams[0].people, person => [person.productCost, person.sharedCost]),
-    [[18000, 6000], [30000, 6000]]
+    [[30000, -10000], [50000, -10000]]
   );
-  assert.deepEqual(totalsByName(result), { A: 24000, B: 36000, C: 40000 });
+  assert.deepEqual(totalsByName(result), { A: 20000, B: 40000, C: 40000 });
   assertSpecInvariants(result);
 });
 
@@ -672,7 +693,7 @@ test("spec 5: a team where no member has orders shares its whole budget", () => 
   assertSpecInvariants(result);
 });
 
-test("spec 6: separate payers pay their newprice; team orders are priced on the shared fund", () => {
+test("spec 6: separate payers pay their newprice; teams share the rest by percentage", () => {
   const result = calculate({
     rows: [{ person: "A", price: 60 }, { person: "B", price: 20 }, { person: "P", price: 20 }],
     teams: [
@@ -683,9 +704,11 @@ test("spec 6: separate payers pay their newprice; team orders are priced on the 
   });
   assert.equal(result.privatePeople[0].total, 20000);
   assert.equal(result.teamPool, 80000);
-  // lastprice = newprice × percent = 60.000 × 70%, not 60.000 × 70% × C / B.
-  assert.equal(result.teams[0].productTotal, 42000);
-  assert.deepEqual(totalsByName(result), { P: 20000, A: 49000, G: 7000, B: 24000 });
+  // Team 1's budget (56.000) is below its order (60.000): the 4.000 discount
+  // cannot go to G, who ordered nothing, so it all goes to A.
+  assert.equal(result.teams[0].productTotal, 60000);
+  assert.equal(result.teams[0].sharedCost, -4000);
+  assert.deepEqual(totalsByName(result), { P: 20000, A: 56000, G: 0, B: 24000 });
   assertSpecInvariants(result);
 });
 
@@ -702,9 +725,9 @@ test("spec 7: one member's several orders add up before the equal share", () => 
     ]
   });
   const a = result.teams[0].people.find(person => person.name === "A");
-  assert.equal(a.productCost, 17500);
-  assert.equal(a.sharedCost, 6250);
-  assert.deepEqual(totalsByName(result), { A: 23750, G: 6250, B: 30000 });
+  assert.equal(a.productCost, 35000);
+  assert.equal(a.sharedCost, -5000);
+  assert.deepEqual(totalsByName(result), { A: 30000, G: 0, B: 30000 });
   assertSpecInvariants(result);
 });
 
@@ -719,7 +742,7 @@ test("spec 8: fees raise every order's newprice in proportion", () => {
   });
   assert.equal(result.finalBill, 120000);
   assert.deepEqual(Array.from(result.orders, order => order.newPrice), [36000, 84000]);
-  assert.deepEqual(totalsByName(result), { A: 39000, G: 21000, B: 60000 });
+  assert.deepEqual(totalsByName(result), { A: 48000, G: 12000, B: 60000 });
   assertSpecInvariants(result);
 });
 
@@ -734,7 +757,7 @@ test("spec 9: discounts lower every order's newprice in proportion", () => {
   });
   assert.equal(result.finalBill, 80000);
   assert.deepEqual(Array.from(result.orders, order => order.newPrice), [24000, 56000]);
-  assert.deepEqual(totalsByName(result), { A: 26000, G: 14000, B: 40000 });
+  assert.deepEqual(totalsByName(result), { A: 32000, G: 8000, B: 40000 });
   assertSpecInvariants(result);
 });
 
@@ -801,16 +824,16 @@ test("spec 13: a zero shared fund gives every team member zero", () => {
 
 test("spec 14: leftover đồng go deterministically to the first members listed", () => {
   const setup = {
-    rows: [{ person: "A", price: 10 }, { person: "B", price: 10 }],
+    rows: [{ person: "A", price: 10 }, { person: "B", price: 15 }],
     teams: [
       { percentage: 50, members: ["A", "G1", "G2"] },
       { percentage: 50, members: ["B"] }
     ]
   };
   const result = calculate(setup);
-  // Remaining 5.000 ₫ over 3 members: 1.667 + 1.667 + 1.666.
-  assert.deepEqual(Array.from(result.teams[0].people, person => person.sharedCost), [1667, 1667, 1666]);
-  assert.deepEqual(totalsByName(result), { A: 6667, G1: 1667, G2: 1666, B: 10000 });
+  // Team 1: budget 12.500, orders 10.000, difference 2.500 over 3 members.
+  assert.deepEqual(Array.from(result.teams[0].people, person => person.sharedCost), [834, 833, 833]);
+  assert.deepEqual(totalsByName(result), { A: 10834, G1: 833, G2: 833, B: 12500 });
   // Same input, same split (compared as JSON: the results come from different vm contexts).
   assert.equal(JSON.stringify(calculate(setup)), JSON.stringify(result));
   assertSpecInvariants(result);
@@ -885,11 +908,12 @@ test("by order: a person's orders can go to different teams and to separate", ()
   assert.equal(result.finalBill, 110000);
   assert.deepEqual(Array.from(result.orders, order => order.newPrice), [44000, 22000, 11000, 33000]);
   assert.equal(result.privateTotal, 11000);
-  // Team 1: budget 59.400, An's order 44.000 × 60% = 26.400, remaining 33.000 over An and Cu.
-  // Team 2: budget 39.600, orders 55.000 × 40% = 22.000, remaining 17.600 over An and Bo.
+  // Team 1: budget 59.400, An's order 44.000, +15.400 over An and Cu.
+  // Team 2: budget 39.600, orders 55.000, −15.400 over An and Bo.
   assert.deepEqual(Array.from(result.teams, team => team.budget), [59400, 39600]);
-  assert.deepEqual(Array.from(result.teams, team => team.productTotal), [26400, 22000]);
-  assert.deepEqual(totalsByName(result), { An: 11000 + 42900 + 17600, Cu: 16500, Bo: 13200 + 8800 });
+  assert.deepEqual(Array.from(result.teams, team => team.productTotal), [44000, 55000]);
+  assert.deepEqual(Array.from(result.teams, team => team.sharedCost), [15400, -15400]);
+  assert.deepEqual(totalsByName(result), { An: 11000 + 51700 + 14300, Cu: 7700, Bo: 25300 });
   assertSpecInvariants(result);
 });
 
@@ -1028,4 +1052,42 @@ test("item summary Markdown lists quantity, item, note and optionally who ordere
     context.buildDrinkOrderSummaryMarkdown("Atto", rows, { people: true }).split("\n")[2],
     "+ **3** × Trà sữa (M) (An, Bo ×2)"
   );
+});
+
+// ---- A team's discount: equal cuts, nobody below zero ----
+
+test("a team's discount is cut equally without taking anyone below zero", () => {
+  const context = vm.createContext({ state: { drink_shop: { shops: [], orders: [] } } });
+  vm.runInContext(featureSource, context);
+  const spread = (amounts, reduction) => Array.from(context.spreadDrinkReduction(amounts, reduction));
+  // Equal part 2.500: the guest (0) and the 3.000 order are taken whole,
+  // the other two share the remaining 7.000.
+  assert.deepEqual(spread([10000, 0, 3000, 8000], 10000), [3500, 0, 3000, 3500]);
+  // Leftover đồng go to the first listed.
+  assert.deepEqual(spread([5, 5, 5], 4), [2, 1, 1]);
+  assert.deepEqual(spread([5, 5, 5], 15), [5, 5, 5]);
+  assert.deepEqual(spread([7, 0], 0), [0, 0]);
+  assert.throws(() => spread([5, 5], 11), /cannot be larger/);
+});
+
+test("a team below its order total: guests pay nothing, ordering members share the discount", () => {
+  const result = calculate({
+    rows: [
+      { person: "A", price: 50 },
+      { person: "B", price: 10 },
+      { person: "C", price: 40 }
+    ],
+    teams: [
+      { percentage: 30, members: ["A", "B", "G"] },
+      { percentage: 70, members: ["C"] }
+    ]
+  });
+  // Team 1: budget 30.000, orders 60.000, discount 30.000. Equal part
+  // 10.000: G (0) and B (10.000) go to zero, A takes the other 20.000.
+  assert.deepEqual(
+    Array.from(result.teams[0].people, person => [person.name, person.sharedCost, person.total]),
+    [["A", -20000, 30000], ["B", -10000, 0], ["G", 0, 0]]
+  );
+  assert.deepEqual(totalsByName(result), { A: 30000, B: 0, G: 0, C: 70000 });
+  assertSpecInvariants(result);
 });

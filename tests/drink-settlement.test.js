@@ -1028,7 +1028,7 @@ test("bill preview lists the items of people with more than one order", () => {
   ]);
   const bo = lines.findIndex(line => line.startsWith("+ Bo - "));
   assert.ok(!lines[bo + 1]?.startsWith("    - "), "one order: no item lines");
-  assert.equal(lines.at(-1), "_Item prices are menu prices, before fee, discount and team split._");
+  assert.equal(lines.at(-1), "_Team order prices are menu prices, before fee, discount and team split._");
   // Team 2 pays nothing, so Cu (two orders) is not on the bill at all.
   assert.ok(!markdown.includes("Cu"));
 });
@@ -1111,4 +1111,46 @@ test("the order form suggests salted coffee in size L", () => {
   // An item without L suggests its largest size; a chosen size is kept.
   assert.match(context.drinkSizeChoices({ prices: { S: 20, M: 25, L: null } }), /value="M" required\s+checked/);
   assert.match(context.drinkSizeChoices(menu[0], "S"), /value="S" required\s+checked/);
+});
+
+test("bill preview shows separate orders at the price paid, after fee and discount", () => {
+  const markdownOf = result => {
+    const context = vm.createContext({ formatVnd: amount => `${amount.toLocaleString("vi-VN")} ₫` });
+    vm.runInContext(featureSource, context);
+    context.previewResult = JSON.parse(JSON.stringify(result));
+    return vm.runInContext("buildDrinkBillPreviewMarkdown(previewResult)", context).split("\n");
+  };
+  const separate = markdownOf(calculate({
+    rows: [
+      { person: "P", product: "Tea", price: 30 },
+      { person: "P", product: "Cake", price: 20 },
+      { person: "A", product: "Coffee", price: 50 }
+    ],
+    teams: [{ percentage: 100, members: ["A"] }],
+    privatePeople: ["P"],
+    fee: 10
+  }));
+  const p = separate.findIndex(line => line.startsWith("+ P - "));
+  assert.equal(separate[p], "+ P - **55.000 ₫**");
+  // 30.000 and 20.000 with a 10% fee: the lines add up to what P pays.
+  assert.deepEqual(separate.slice(p + 1, p + 3), ["    - Tea (S): 33.000", "    - Cake (S): 22.000"]);
+  assert.equal(separate.at(-1), "_Separate order prices include fee and discount._");
+
+  // Someone paying one order separately and one in a team: the separate
+  // line is marked, and the note explains both.
+  const mixed = markdownOf(calculate({
+    byOrder: true,
+    rows: [
+      { person: "An", product: "Tea", price: 20, to: "standalone" },
+      { person: "An", product: "Tea", price: 20, to: 0 },
+      { person: "Bo", product: "Juice", price: 60, to: 0 }
+    ],
+    teams: [{ percentage: 100 }]
+  }));
+  const an = mixed.findIndex(line => line.startsWith("+ An - "));
+  assert.deepEqual(mixed.slice(an + 1, an + 3), ["    - Tea (S) · separate: 20.000", "    - Tea (S): 20.000"]);
+  assert.equal(
+    mixed.at(-1),
+    "_Separate order prices include fee and discount. Team order prices are menu prices, before fee, discount and team split._"
+  );
 });

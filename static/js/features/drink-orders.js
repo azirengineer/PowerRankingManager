@@ -2766,9 +2766,12 @@
   // Someone who appears in several groups is listed once, with the sum of
   // their amounts: in the lowest-numbered team they belong to, or under
   // individual orders only when they are in no team.
-  // What a person ordered, at menu price (before fee, discount and the team
-  // split), for the bill's detail lines. Identical orders (same item, size,
-  // toppings and note) are merged into one line with their quantity.
+  // What a person ordered, for the bill's detail lines. Orders paid
+  // separately show what is paid for them (their price after fee and
+  // discount); team orders show the menu price, since the team split
+  // changes what they cost. Identical orders (same item, size, toppings,
+  // note, and paid the same way) are merged into one line with their
+  // quantity.
   function drinkBillOrderDetails(orders, name) {
     const key = String(name).trim().toLocaleLowerCase("vi");
     const lines = new Map();
@@ -2777,17 +2780,36 @@
       if (String(order.person).trim().toLocaleLowerCase("vi") !== key) return;
       count += 1;
       const note = drinkOrderNoteText(order.note);
-      const lineKey = `${order.product}|${note.toLocaleLowerCase("vi")}`;
-      const line = lines.get(lineKey) || { product: order.product, note, quantity: 0, amount: 0 };
+      const separate = order.assignment === "standalone";
+      const lineKey = `${separate ? "separate" : "team"}|${order.product}|${note.toLocaleLowerCase("vi")}`;
+      const line = lines.get(lineKey)
+        || { product: order.product, note, separate, quantity: 0, amount: 0 };
       line.quantity += Number(order.quantity) || 0;
-      line.amount += Number(order.originalTotal) || 0;
+      line.amount += Number(separate ? order.newPrice : order.originalTotal) || 0;
       lines.set(lineKey, line);
     });
-    return { count, lines: [...lines.values()] };
+    const list = [...lines.values()];
+    // Someone with both kinds sees which lines they pay separately.
+    const mixed = list.some(line => line.separate) && list.some(line => !line.separate);
+    list.forEach(line => { line.marked = mixed && line.separate; });
+    return { count, lines: list };
   }
 
   function drinkBillDetailLabel(line) {
-    return `${line.product}${line.quantity > 1 ? ` ×${line.quantity}` : ""}${line.note ? ` (${line.note})` : ""}`;
+    return `${line.product}${line.quantity > 1 ? ` ×${line.quantity}` : ""}${line.note ? ` (${line.note})` : ""}${line.marked ? " · separate" : ""}`;
+  }
+
+  // The note under the bill says what the detail prices are.
+  function drinkBillItemsNote(sections) {
+    const lines = sections.flatMap(section => section.people.flatMap(person => person.items));
+    const notes = [];
+    if (lines.some(line => line.separate)) {
+      notes.push("Separate order prices include fee and discount.");
+    }
+    if (lines.some(line => !line.separate)) {
+      notes.push("Team order prices are menu prices, before fee, discount and team split.");
+    }
+    return notes.join(" ");
   }
 
   function drinkBillPreviewSections(result, labels = drinkBillLabels()) {
@@ -2841,12 +2863,11 @@
     return sections;
   }
 
-  const DRINK_BILL_ITEMS_NOTE = "Item prices are menu prices, before fee, discount and team split.";
 
   function buildDrinkBillPreviewMarkdown(result, prefix = "", labels = drinkBillLabels()) {
     const amount = value => Number(value).toLocaleString("vi-VN");
     const sections = drinkBillPreviewSections(result, labels);
-    const hasItems = sections.some(section => section.people.some(person => person.items.length));
+    const itemsNote = drinkBillItemsNote(sections);
     return sections.map(section => [
       `### ${escapeDrinkBillMarkdown(section.title)}${section.percentage !== undefined ? `: ${section.percentage}%` : ""}`,
       ...section.people.map(person => {
@@ -2860,7 +2881,7 @@
         )).join("");
         return `+ ${identifier}${escapeDrinkBillMarkdown(person.name)} - **${formatVnd(person.roundedTotal)}**${breakdown}${items}`;
       })
-    ].join("\n")).concat(hasItems ? [`_${DRINK_BILL_ITEMS_NOTE}_`] : []).join("\n\n");
+    ].join("\n")).concat(itemsNote ? [`_${itemsNote}_`] : []).join("\n\n");
   }
 
   // On screen: the same content as the Markdown, drawn directly (bold amount,
@@ -2869,7 +2890,7 @@
     const amount = value => Number(value).toLocaleString("vi-VN");
     const labels = drinkBillLabels(drinkBillHeadingSettingsGet());
     const sections = drinkBillPreviewSections(result, labels);
-    const hasItems = sections.some(section => section.people.some(person => person.items.length));
+    const itemsNote = drinkBillItemsNote(sections);
     return sections.map(section => `
       <section class="drink-bill-group">
         <h3>
@@ -2897,7 +2918,7 @@
           `).join("")}
         </ul>
       </section>
-    `).join("") + (hasItems ? `<p class="drink-bill-items-note">${escapeHtml(DRINK_BILL_ITEMS_NOTE)}</p>` : "");
+    `).join("") + (itemsNote ? `<p class="drink-bill-items-note">${escapeHtml(itemsNote)}</p>` : "");
   }
 
   function drinkBillPreviewSummary(result) {
